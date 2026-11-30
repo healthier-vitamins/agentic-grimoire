@@ -16,6 +16,11 @@ it never runs a codewalk itself.
 
 `<skill>` below is this skill's directory. Languages: Python, JavaScript, TypeScript.
 
+**Needs pstack.** `<pstack>` is the newest pstack folder that this prints:
+`ls -d ~/.claude/plugins/cache/*/pstack/*/ | sort -V | tail -1`. None → tell the user codemap needs the pstack plugin, and stop. To run a
+pstack skill, read `<pstack>/skills/<name>/SKILL.md` and follow it, mapping its Cursor names
+with `<pstack>/docs/harness/claude-code.md`. The Skill tool refuses pstack skills.
+
 ## Vocabulary
 
 - **Area**: a top-level branch of the map, a group of sections (Checkout, Payments).
@@ -36,23 +41,37 @@ totals.
 
 ## Step 2: Read and group
 
-Read the project's own map first (README, docs, module docstrings), then the code: from each
-entry point (CLI commands, servers, exported functions), follow calls to see which files work
-together. Group the files into sections of one job each, and the sections into areas. Use
+Run the pstack **how** skill on the whole project: "how is this codebase laid out, and what
+is each part's job?". Save its answer to `.codemap/how.md`. Then trace each entry point (CLI
+commands, servers, route handlers, exported functions) with the language servers an editor
+uses:
+
+```sh
+uv run <skill>/scripts/trace_calls.py --root <project> --entry <path::Symbol> [--entry ...] \
+  > .codemap/traces.txt
+```
+
+Files that one entry's trace reaches work together. A trace cannot see a call chosen at run
+time (dependency injection, event handlers, route tables, framework hooks): take those links
+from `how.md` or the code, and say which links came from there. Where `how.md` and a trace
+disagree, the trace wins.
+
+Group the files into sections of one job each, and the sections into areas. Use
 the project's own terms for names. Read `facts.json` `states` for state machines: a state
 list counts only when the code moves a record between its values (an `UPDATE ... SET status`,
 an assignment, a setter). A list that is only read, or a value set nothing writes, gets no
 statechart.
 
-**Done when:** every source file outside tests is in exactly one section or set aside with a
-reason, and each statechart candidate is kept with its transitions found or dropped with a
-reason.
+**Done when:** `how.md` and `traces.txt` exist, every source file outside tests is in exactly
+one section or set aside with a reason, and each statechart candidate is kept with its
+transitions found or dropped with a reason.
 
 ## Step 3: Confirm the grouping
 
 Show the user, per area: each section's slug, one-line job, files, and any statechart's
-states. Name the files set aside. Ask them to confirm, or to rename, merge, split, move or
-drop. Redo Step 2 on their edits and show it again.
+states. Name the files set aside, and the links taken from `how.md` instead of a trace. Ask
+them to confirm, or to rename, merge, split, move or drop. Redo Step 2 on their edits and
+show it again.
 
 **Done when:** the user has confirmed the grouping as shown.
 
