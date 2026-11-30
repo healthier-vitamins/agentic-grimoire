@@ -10,7 +10,7 @@
  *       [--staging .codewalk/staging/retry]
  *
  * The entry is a driver script, or `<test file>::<test name>` run by the project's vitest or
- * jest. Every Node process the run starts opens the inspector (NODE_OPTIONS=--inspect-brk); this
+ * jest, as the nearest config above the test file says. Every Node process the run starts opens the inspector (NODE_OPTIONS=--inspect-brk); this
  * script attaches to each over the Chrome DevTools Protocol, puts a breakpoint on every line of
  * the watched files, and records each pause as record_py.py records a line event. TypeScript
  * lines come back through each script's source map. Output shape: references/page-format.md.
@@ -27,6 +27,7 @@ const GONE = -1; // a variable that left the frame since its previous step
 const INSPECT = { depth: 4, maxArrayLength: 50, maxStringLength: Infinity, breakLength: 72, compact: 3 };
 const SOURCE_EXTENSIONS = [".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"];
 const TEST_FILE = /(\.(test|spec)\.[cm]?[jt]sx?$)|(__tests__\/)/;
+const SWC_INLINE_MAPS = fileURLToPath(new URL("./swc_inline_maps.cjs", import.meta.url));
 const INSPECTOR_CHATTER = /^(Debugger listening on |For help, see: |Debugger attached\.|Waiting for the debugger to disconnect)/;
 
 async function main() {
@@ -47,10 +48,22 @@ async function main() {
   }
   const root = path.resolve(flags.root);
   const tree = new Tree(root, flags.staging ? path.resolve(root, flags.staging) : null);
+  const watch = [...flags.watch, ...positionals];
+  const missing = watch.filter((entry) => !tree.has(entry));
+  if (missing.length) {
+    const where = tree.staging ? `${root} or ${tree.staging}` : root;
+    const hint = missing.some((entry) => /\s/.test(entry)) ? " (one argument holding several paths? pass each path as its own argument)" : "";
+    console.error(`record_js: --watch path not found under ${where}: ${missing.map((entry) => JSON.stringify(entry)).join(", ")}${hint}`);
+    return 2;
+  }
   const out = path.resolve(flags.out);
   const recording = new Recording(Number(flags["max-steps"]));
   const command = commandFor(tree, flags.entry);
-  const exit = await runAttached(command, tree, tree.watchedPrefixes([...flags.watch, ...positionals]), recording);
+  const watched = tree.watchedPrefixes(watch);
+  const exit = await runAttached(command, tree, watched, recording);
+  if (exit.ok && recording.steps.length === 0) {
+    console.error(`record_js: the run passed but recorded 0 steps: no code ran inside the watched paths (${watched.join(", ")})`);
+  }
 
   mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, JSON.stringify({
@@ -76,12 +89,14 @@ async function main() {
 function commandFor(tree, entry) {
   const [file, testName] = entry.split("::");
   if (testName !== undefined || TEST_FILE.test(file)) {
-    const runner = testRunnerOf(tree.root);
+    const { runner, config } = testRunnerOf(tree.root, file);
     const filter = testName === undefined ? [] : ["-t", testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")];
+    const configArgs = config ? ["--config", config] : [];
+    const folder = config ? path.dirname(config) : tree.root;
     const args = runner === "vitest"
-      ? [binOf(tree.root, "vitest"), "run", file, ...filter, "--no-file-parallelism"]
-      : [binOf(tree.root, "jest"), file, ...filter, "--runInBand"];
-    return { kind: "test", runner, args, nodeOptions: [] };
+      ? [binOf(folder, "vitest"), "run", ...configArgs, file, ...filter, "--no-file-parallelism"]
+      : [binOf(folder, "jest"), ...configArgs, file, ...filter, "--runInBand"];
+    return { kind: "test", runner, args, nodeOptions: runner === "jest" ? [`--require=${JSON.stringify(SWC_INLINE_MAPS)}`] : [] };
   }
   const typescript = /\.[cm]?tsx?$/.test(file);
   const loader = !typescript ? [] : hasPackage(tree.root, "tsx") ? ["--import", "tsx"] : ["--experimental-strip-types"];
@@ -91,10 +106,34 @@ function commandFor(tree, entry) {
   return { kind: "driver", runner: "node", args: [...loader, file], nodeOptions: staging };
 }
 
-function testRunnerOf(root) {
-  if (hasPackage(root, "vitest")) return "vitest";
-  if (hasPackage(root, "jest")) return "jest";
+/** The runner the nearest config above the test file names, with that config's path. With no
+ * config on the way up to the root, whichever runner the project installs (vitest first). */
+function testRunnerOf(root, testFile) {
+  let dir = path.dirname(path.resolve(root, testFile));
+  if (path.relative(root, dir).startsWith("..")) dir = root;
+  for (;; dir = path.dirname(dir)) {
+    const found = configIn(dir);
+    if (found) return found;
+    if (dir === root) break;
+  }
+  if (hasPackage(root, "vitest")) return { runner: "vitest", config: null };
+  if (hasPackage(root, "jest")) return { runner: "jest", config: null };
   throw new Error(`no vitest or jest installed under ${root}; write a driver instead`);
+}
+
+/** The runner one folder's config files name. A vite config names vitest when it has a `test`
+ * key, or when it is the folder's only config (a vite app); beside a jest config it does not. */
+function configIn(dir) {
+  const names = readdirSync(dir);
+  const config = (pattern) => names.filter((name) => pattern.test(name)).map((name) => path.join(dir, name))[0] ?? null;
+  const vitest = config(/^vitest\.config\./);
+  const vite = config(/^vite\.config\./);
+  const jest = config(/^jest\.config\.(ts|js|mjs|cjs|json)$/);
+  if (vitest) return { runner: "vitest", config: vitest };
+  if (vite && /\btest\s*:/.test(readFileSync(vite, "utf8"))) return { runner: "vitest", config: vite };
+  if (jest) return { runner: "jest", config: jest };
+  if (vite && hasPackage(dir, "vitest")) return { runner: "vitest", config: vite };
+  return null;
 }
 
 function hasPackage(root, name) {
@@ -106,7 +145,8 @@ function hasPackage(root, name) {
   }
 }
 
-/** The runner's own CLI script, run with this node so the inspector flag reaches it. */
+/** The runner's own CLI script, found from `root` upward (a config's folder falls back to the
+ * project root's install), run with this node so the inspector flag reaches it. */
 function binOf(root, name) {
   const manifest = createRequire(path.join(root, "package.json")).resolve(`${name}/package.json`);
   const { bin } = JSON.parse(readFileSync(manifest, "utf8"));
@@ -511,6 +551,11 @@ class Tree {
   projectPath(file) {
     const base = this.staging && file.startsWith(this.staging + path.sep) ? this.staging : this.root;
     return path.relative(base, file).split(path.sep).join("/");
+  }
+
+  /** Whether a watch entry exists under the root or under staging. */
+  has(entry) {
+    return [this.root, this.staging].some((base) => base && existsSync(path.resolve(base, entry)));
   }
 
   /** Each watched path under the root and under staging. A folder ends in a separator, so
