@@ -114,13 +114,10 @@ raised.
 Check each recording's frames before Step 7: every frame's `start`–`end` must match the
 function in the source file.
 
-- **Jest test in a repo whose root has vitest installed:** the recorder picks the first runner
-  it finds, so the jest test runs under vitest and records nothing. Jest's transform also
-  drops source maps, so its line numbers are compiled lines. Run the test through a driver
-  that starts jest in-process with inline source maps:
-  [references/jest-driver.md](references/jest-driver.md).
-- **A passing run that records 0 steps:** watch the folder that holds the files, not each
-  file by name, and record again.
+The recorder runs a test with the runner whose config is nearest above the test file (jest or
+vitest, with that config), and inlines `@swc/jest` source maps itself; ts-jest and babel-jest
+already do. A `--watch` path that does not exist is an error (exit 2); a passing run that
+records 0 steps prints a warning naming the watched paths.
 
 **Done when:** every workflow has a recording with at least one step, its frames' line
 ranges match the source, and its exit status is noted.
