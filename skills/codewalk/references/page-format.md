@@ -61,8 +61,13 @@ that line when it makes the closure, and that run does not count.
   through this" opens the debugger there, and the debugger's "next stop" lands on every step's
   stop and every breakpoint call.
 - The step's **values** are its call's variables once that call has run the step's last line
-  it reaches, plus the call's return value unless it is `None`. The receiver's attributes
-  (`self.*`, `this.*`) are left out.
+  it reaches, plus the call's return value unless it is empty (`None`, `undefined`, a
+  promise of `undefined`). The receiver's attributes (`self.*`, `this.*`) are left out.
+- After those come one **call result** row per named function the call called from the
+  step's lines, in call order: `name()` and the value it returned, for example
+  `freshCutoff()`. A repeated name is numbered, `name() #2`. Anonymous functions and
+  comprehensions (`(anonymous)`, `<lambda>`, `<listcomp>` and the like) and calls that
+  returned nothing are left out. `came_in` and `went_out` may name these rows.
 
 The build prints each step's anchor: the function, which call of how many, the stop, and the
 call's arguments. Read them against the step's text; a wrong call shows wrong values.

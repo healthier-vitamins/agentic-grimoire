@@ -256,10 +256,14 @@ def _anchor_steps(workflow: dict[str, Any]) -> None:
     A step's call is the `call`-th call (1-based) of the function around `from`; without
     `call`, the first call that runs the step's lines. The stop is that call's first step on
     the step's lines. The values are that call's variables once it has run the step's last
-    line it reaches, plus its return value unless that is None.
+    line it reaches, plus its return value unless that is empty, then the return value of each
+    named function that call called from the step's lines, in call order.
     """
     key, recording = workflow["key"], workflow["recording"]
     frames, steps, values = recording["frames"], recording["steps"], recording["values"]
+    by_frame: dict[int, list[int]] = {}
+    for index, (frame_index, *_rest) in enumerate(steps):
+        by_frame.setdefault(frame_index, []).append(index)
     problems = []
     for chapter_number, chapter in enumerate(
         workflow["walkthrough"]["chapters"], start=1
@@ -298,7 +302,11 @@ def _anchor_steps(workflow: dict[str, Any]) -> None:
                 )
                 continue
             step["anchor"] = hits[frame][0]
-            step["values"] = _values_after(steps, values, calls[frame], hits[frame][-1])
+            step["values"] = _values_after(
+                steps, values, calls[frame], hits[frame][-1]
+            ) + _call_results(
+                frames, steps, values, by_frame, frame, step, hits[frame][-1]
+            )
             shown = {name for name, _value in step["values"]}
             for name in (*step.get("came_in", []), *step.get("went_out", [])):
                 if name not in shown:
@@ -348,21 +356,77 @@ def _values_after(
     next step records what that line changed. The receiver's attributes are left out."""
     later = [index for index in call if index > last_hit]
     state: dict[str, str] = {}
-    returned = None
     for index in call:
         for name, value in steps[index][3].items():
-            if name == "(return value)":
-                returned = values[value] if value != GONE else None
-            elif index <= (later[0] if later else last_hit) and not name.startswith(
-                "("
-            ):
+            if index <= (later[0] if later else last_hit) and not name.startswith("("):
                 if value == GONE:
                     state.pop(name, None)
                 elif not re.match(r"(self|this)(\.|$)", name):
                     state[name] = values[value]
-    if returned is not None and returned != "None":
+    returned = _returned(steps, values, call)
+    if returned is not None:
         state["(return value)"] = returned
     return list(state.items())
+
+
+def _returned(steps: list[list[Any]], values: list[str], call: list[int]) -> str | None:
+    """The printed value the call returned, or None when it returned nothing worth showing: no
+    value, `None`, `undefined`, or a JS promise of `undefined`."""
+    returned = None
+    for index in call:
+        value = steps[index][3].get("(return value)")
+        if value is not None:
+            returned = values[value] if value != GONE else None
+    if returned is None or re.match(
+        r"((None|undefined)$|Promise \{\s*undefined\b)", returned
+    ):
+        return None
+    return returned
+
+
+_UNNAMED = {
+    "(anonymous)",
+    "<lambda>",
+    "<listcomp>",
+    "<dictcomp>",
+    "<setcomp>",
+    "<genexpr>",
+}
+
+
+def _call_results(
+    frames: list[dict[str, Any]],
+    steps: list[list[Any]],
+    values: list[str],
+    by_frame: dict[int, list[int]],
+    frame: int,
+    step: dict[str, Any],
+    last_hit: int,
+) -> list[tuple[str, str]]:
+    """What each named function called from the step's lines returned, as (`name()`, printed
+    value), in call order. A repeated name is numbered: `name() #2`."""
+    own = by_frame[frame]
+    rows: list[tuple[str, str]] = []
+    seen: dict[str, int] = {}
+    for child, child_frame in enumerate(frames):
+        if child_frame["parent"] != frame or child not in by_frame:
+            continue
+        name = child_frame["function"].split(".")[-1]
+        started = by_frame[child][0]
+        caller = max((index for index in own if index < started), default=None)
+        if (
+            name in _UNNAMED
+            or caller is None
+            or caller > last_hit
+            or not step["from"] <= steps[caller][1] <= step["to"]
+        ):
+            continue
+        returned = _returned(steps, values, by_frame[child])
+        if returned is not None:
+            seen[name] = seen.get(name, 0) + 1
+            suffix = f" #{seen[name]}" if seen[name] > 1 else ""
+            rows.append((f"{name}(){suffix}", returned))
+    return rows
 
 
 def _arguments(call_step: list[Any], values: list[str]) -> str:
