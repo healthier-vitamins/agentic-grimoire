@@ -111,8 +111,19 @@ value at every step instead of reusing unchanged ones: exact, but slower. A `.ts
 the project's `tsx` when installed. A run that fails still records — the page shows where it
 raised.
 
-**Done when:** every workflow has a recording with at least one step, and its exit status is
-noted.
+Check each recording's frames before Step 7: every frame's `start`–`end` must match the
+function in the source file.
+
+- **Jest test in a repo whose root has vitest installed:** the recorder picks the first runner
+  it finds, so the jest test runs under vitest and records nothing. Jest's transform also
+  drops source maps, so its line numbers are compiled lines. Run the test through a driver
+  that starts jest in-process with inline source maps:
+  [references/jest-driver.md](references/jest-driver.md).
+- **A passing run that records 0 steps:** watch the folder that holds the files, not each
+  file by name, and record again.
+
+**Done when:** every workflow has a recording with at least one step, its frames' line
+ranges match the source, and its exit status is noted.
 
 ## Step 7 — Write the walkthrough
 
