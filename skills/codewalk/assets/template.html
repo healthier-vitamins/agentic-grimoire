@@ -83,6 +83,7 @@ code { font-family: var(--f-mono); font-size: 0.85em; background: var(--code-bg)
 .ln.ran { background: color-mix(in srgb, var(--mark) 45%, transparent); }
 .ln.hit { background: var(--mark); box-shadow: inset 3px 0 0 var(--mark-strong); }
 .ln.hit .lnum { opacity: 1; color: var(--fg); }
+.code-body mark.same { color: inherit; background: var(--accent-soft); border-radius: 2px; box-shadow: 0 0 0 1px var(--accent); }
 .context[hidden], .code-body[hidden] { display: none; }
 .context { overflow: auto; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem; }
 .context .tag { margin-right: 6px; }
@@ -220,6 +221,22 @@ code { font-family: var(--f-mono); font-size: 0.85em; background: var(--code-bg)
     }
     return body;
   }
+
+  // Double-click a word in a code pane to mark every whole-word copy of it in that pane.
+  document.addEventListener("dblclick", (event) => {
+    const body = event.target.closest && event.target.closest(".code-body");
+    if (!body) return;
+    const word = String(getSelection()).trim();
+    document.querySelectorAll("mark.same").forEach((mark) => { const parent = mark.parentNode; mark.replaceWith(...mark.childNodes); parent.normalize(); });
+    if (!/^[A-Za-z_$][\w$]*$/.test(word)) return;
+    const same = new RegExp(`((?<![\\w$])${word.replace(/\$/g, "\\$&")}(?![\\w$]))`);
+    const texts = [];
+    for (const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); walker.nextNode();) texts.push(walker.currentNode);
+    for (const node of texts) {
+      const parts = node.data.split(same);
+      if (parts.length > 1) node.replaceWith(...parts.map((part, i) => i % 2 ? el("mark", { class: "same" }, part) : part));
+    }
+  });
 
   // ---- values -----------------------------------------------------------------------------------
   // Copies a question naming exactly where this value lives, to paste into a Claude Code session in
