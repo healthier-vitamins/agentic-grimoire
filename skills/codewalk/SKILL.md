@@ -18,6 +18,11 @@ before writes to `<project>/.codewalk/<section>/`; `.codewalk/` is added to
 
 Scripts live in this skill's `scripts/` folder; `<skill>` below is this skill's directory.
 
+**Needs pstack.** `<pstack>` is the newest pstack folder that this prints:
+`ls -d ~/.claude/plugins/cache/*/pstack/*/ | sort -V | tail -1`. None → tell the user codewalk needs the pstack plugin, and stop. To run a
+pstack skill, read `<pstack>/skills/<name>/SKILL.md` and follow it, mapping its Cursor names
+with `<pstack>/docs/harness/claude-code.md`. The Skill tool refuses pstack skills.
+
 ## Vocabulary
 
 - **Workflow** — one end-to-end path from an entry point until it leaves the target. Say
@@ -58,12 +63,26 @@ to the user in one line.
 
 ## Step 2 — Map the workflows
 
-From the target's entry points (a section's listed entry points, exported functions, route
-handlers, CLI commands, changed lines of a diff), follow calls until they leave the target. Two entry points that never
-converge are two workflows.
+Run the pstack **how** skill on the target: "how does <target> work, end to end?". Save its
+answer to `.codewalk/<section>/how.md`; it names the workflows here and the chapters in Step 7.
 
-**Done when:** every entry point belongs to exactly one workflow, and each workflow lists its
-functions in call order with `file:line`.
+Trace the target's entry points (a section's listed entry points, exported functions, route
+handlers, CLI commands, the functions holding a diff's changed lines) with the language
+servers an editor uses:
+
+```sh
+uv run <skill>/scripts/trace_calls.py --root <project> --entry <path::Symbol> [--entry ...]
+```
+
+A workflow is one entry's trace, cut where it leaves the target. Two entry points whose
+traces never share a function are two workflows. A trace cannot see a call chosen at run
+time (dependency injection, event handlers, route tables, framework hooks): read those links
+from the code and mark them. The prototype branch has no project code to trace yet, so read
+the staged code.
+
+**Done when:** `how.md` exists, every entry point belongs to exactly one workflow, and each
+workflow lists its functions in call order with `file:line`, each link from a trace or
+marked as read from the code.
 
 ## Step 3 — Confirm the workflows
 
@@ -124,7 +143,14 @@ ranges match the source, and its exit status is noted.
 
 ## Step 7 — Write the walkthrough
 
-Per workflow, write `.codewalk/<section>/walkthrough/<workflow>.json` in the shape of
+Per workflow, first run the pstack **why** skill with the workflow's functions from Step 3 as
+the code anchor: "why is <workflow> built this way?". Save its answer to
+`.codewalk/<section>/why/<workflow>.md`. A `why` that gives a reason for the design comes
+only from a finding there, and the text names its source (a commit, PR or ticket). No
+finding → no such `why`. A `why` about a weakness the run showed needs no source. The
+prototype branch has no history, so skip **why** there.
+
+Then write `.codewalk/<section>/walkthrough/<workflow>.json` in the shape of
 [page-format.md](references/page-format.md): the confirmed map from Step 3, the fakes from
 Step 5, then the walkthrough as chapters — one chapter per idea, 1 to 7 steps each. A
 section's workflows together take up to about 13 chapters. Each step is a line range with the
@@ -134,7 +160,8 @@ English, with every term defined where it first appears. Mark the values that ca
 went out with `came_in` and `went_out`.
 
 **Done when:** every workflow has a walkthrough, every chapter holds 1 to 7 steps, every range
-lies inside a file its recording ran, and every step has all the texts captions.md requires.
+lies inside a file its recording ran, every step has all the texts captions.md requires, and
+every design reason in a `why` names its source from `why/<workflow>.md`.
 
 ## Step 8 — Build
 

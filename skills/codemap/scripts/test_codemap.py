@@ -86,3 +86,12 @@ def test_main_writes_the_page(tmp_path):
     (root / ".codemap" / "map.json").write_text(json.dumps(code_map()))
     assert build.main(["--root", str(root)]) == 0
     assert "<svg" in (root / ".codemap" / "map.html").read_text()
+
+
+def test_trace_calls_matches_the_codewalk_copy():
+    # Each skill ships alone, so codemap vendors codewalk's tracer; its tests live there.
+    scripts = Path(__file__).parent
+    original = scripts.parent.parent / "codewalk" / "scripts" / "trace_calls.py"
+    if not original.exists():
+        pytest.skip("codewalk is not installed beside codemap")
+    assert (scripts / "trace_calls.py").read_text() == original.read_text()
