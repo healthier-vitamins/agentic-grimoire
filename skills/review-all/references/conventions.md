@@ -1,6 +1,6 @@
-# The playbook
+# Conventions
 
-Convention checklist for the `playbook` skill. Each row: **Trigger** (when it applies — the false-positive gate), **Standard** (what the playbook expects), **Smell** (what the omission looks like in code), **Ref** (canonical source). Fire a row only when its Trigger matches a changed hunk.
+Convention checklist for the conventions audit in `review-all`. Each row: **Trigger** (when it applies — the false-positive gate), **Standard** (what a senior engineer expects), **Smell** (what the omission looks like in code), **Ref** (canonical source). Fire a row only when its Trigger matches a changed hunk.
 
 This list is seeded, not exhaustive. When a change touches a convention not listed here that a senior would expect, flag it anyway and note it for adding to this file.
 
@@ -91,7 +91,7 @@ This list is seeded, not exhaustive. When a change touches a convention not list
 
 ## 4. Security
 
-Security rows carry a sharper false-positive risk than the rest of the playbook, because
+Security rows carry a sharper false-positive risk than the rest of this checklist, because
 most security defects are defects of *absence* — a missing authz check has no syntax to
 match on. Two gates apply to every row below:
 

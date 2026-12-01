@@ -1,11 +1,11 @@
 ---
 name: review-all
-description: Run code-review, ponytail-review and (when the diff crosses a trust boundary) security-review on one diff, in one command.
+description: Run code-review, ponytail-review, security-review (when the diff crosses a trust boundary) and a conventions audit on one diff, in one command.
 argument-hint: "[fixed point, default: the default branch]"
 disable-model-invocation: true
 ---
 
-Run the review skills below on one shared diff and report each one's findings. This is review only. Leave the code untouched.
+Run the reviews below on one shared diff and report each one's findings. This is review only. Leave the code untouched.
 
 ## 1. Pin the diff
 
@@ -17,14 +17,40 @@ Run the review skills below on one shared diff and report each one's findings. T
 
 ## 2. Run the reviewers
 
-Invoke each with the Skill tool, one after another, giving each the diff command:
+Invoke the first three with the Skill tool, one after another, giving each the diff command:
 
 1. `code-review`: pass the fixed point and the spec path.
 2. `ponytail:ponytail-review`.
 3. `security-review`: only when the diff touches a trust boundary: auth or sign-in, secrets or tokens, permissions or tool gates, or input from outside (web pages, chat messages, HTTP requests, tool results, files the user uploads). Otherwise record "skipped: no trust boundary in the diff" and the files you checked.
+4. Conventions audit: run it yourself with the steps in section 3. It is not a separate skill.
 
 **Done when:** every reviewer has returned a report or a recorded skip.
 
-## 3. Report
+## 3. Conventions audit
 
-One `##` heading per reviewer, its findings as it gave them. Keep the reviewers separate: a finding two reviewers raised stays under both, marked "(also in X)". End with one line per reviewer naming its worst finding, then the offer: "Apply the fixes? I'll use `receiving-code-review` if it is installed."
+Code that works can still leave out a standard practice that a senior engineer expects: a retry without jitter, a write without a transaction, an endpoint without an authorisation check. Tests pass and the omission bites in production. This audit names every such omission.
+
+Read [`references/conventions.md`](references/conventions.md), the checklist grouped by category. For every changed hunk, find the categories its code touches, then check every row in those categories. A row applies only when its **Trigger** matches the code. This keeps false positives out: jitter applies to retries against a shared or remote dependency, not to a single local call.
+
+When no row's Trigger matches any hunk (for example, a diff of only docs or styling), stop here and record "not applicable: no convention applies to the diff" and the files you checked.
+
+Report each departure in this form:
+
+```
+[SEVERITY] (confidence: N/10) path:line — <departure from the convention>
+  Why: <the convention + one-line rationale>
+  Fix: <concrete change>
+  Ref: <canonical source, if any>
+```
+
+- Severity: P1 (will bite in production), P2 (should fix), P3 (nit).
+- Confidence decides what you show. 9-10 (verified by reading the code) and 7-8: show. 5-6: show, labelled "medium confidence". 3-4: appendix only. 1-2: only if P1.
+- End with a one-line verdict: clean, or the count per severity.
+
+When a change departs from a convention that a senior would expect but the checklist does not list, report it anyway and say it should be added to `references/conventions.md`.
+
+**Done when:** every applicable row in every touched category is marked clear or violated against every relevant hunk, or the audit is recorded as not applicable. A touched category that you did not check makes the audit incomplete.
+
+## 4. Report
+
+One `##` heading per reviewer, the conventions audit included, its findings as it gave them. Keep the reviewers separate: a finding two reviewers raised stays under both, marked "(also in X)". End with one line per reviewer naming its worst finding, then the offer: "Apply the fixes? I'll use `receiving-code-review` if it is installed."

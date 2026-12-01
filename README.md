@@ -26,7 +26,7 @@ Install the engineering skills into the central store and symlink them into Clau
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s chat-id codemap codewalk compass keystone keystone-react oracle playbook review-all scribe sketchbook skillsmith ticketsmith watermark
+  -s chat-id codemap codewalk compass keystone keystone-react oracle review-all scribe sketchbook skillsmith ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -112,8 +112,7 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 | sketchbook | Brainstorms and researches the best UI/UX for any scenario (a trip template, a wedding admin board, a CRM, a timetable) and hands back clickable drafts to compare. Ranks well-known patterns (table, kanban, week grid, itinerary, map...) against the workflow, studies real products when none fits, then routes: a pile of planning material (a chat export, sheets, notes) to interactive plan boards (overview, Gantt timeline, decision log, kanban, moodboard) where every picture and chart traces to the sources, marketing sites to `design-taste-frontend`, apps to three `huashu-design` directions. Checks every draft in a real browser against UX rules, contrast and tap targets. |
 | keystone | Clean code pedagogy. GoF patterns, functions over inline code, OOP. To be applied for all types of code. |
 | keystone-react | Same idea as `keystone`, but for React only. Decomposed components, context over prop-drilling, co-located CSS. |
-| playbook | Audit changed code against your engineering conventions (race conditions, idempotency, etc) and flag what is missing. |
-| review-all | Runs Matt Pocock's `code-review`, `ponytail-review` and, when the diff crosses a trust boundary, `security-review` on one diff (uncommitted work included), in one command. Reports only; offers `receiving-code-review` for the fixes. |
+| review-all | Runs Matt Pocock's `code-review`, `ponytail-review`, `security-review` when the diff crosses a trust boundary, and a conventions audit (race conditions, idempotency, retry jitter, etc) on one diff (uncommitted work included), in one command. Reports only; offers `receiving-code-review` for the fixes. |
 | skillsmith | Create a new skill or audit an existing one, attempted Matt Pocock philosophies. |
 | ticketsmith | Draft a Jira ticket template from a description or the codebase: a short explanation of the work, an item table, and one sub-task per item. Interviews you in rounds with Matt Pocock's `grilling`, writes in `scribe` style (prompts to install either if missing). |
 | watermark | Turn uncommitted work into clean atomic conventional commits for user to review code easily. Never pushes. |
@@ -159,8 +158,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 **Writing code**
 - General: `keystone`
 - React: `keystone-react`
-- Check it against your conventions: `playbook`
-- Run every review skill on one diff: `review-all`
+- Run every review, conventions included, on one diff: `review-all`
 
 **Shipping**
 - Commits: `watermark`
