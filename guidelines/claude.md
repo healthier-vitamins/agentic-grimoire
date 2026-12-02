@@ -42,6 +42,8 @@ main session runs:
 - implementing an already-decided plan → `executor` (Sonnet)
 - codebase search → `Explore` (Haiku), rather than reading widely inline, so the
   orchestrator's context stays clean
+- web research over a list of items → `web-researcher` (Sonnet, small toolset, runs
+  `web-facts`)
 
 Keep planning and review on the main thread.
 
@@ -49,7 +51,14 @@ Keep planning and review on the main thread.
 
 The 5-hour usage limit is shared by the main session and every subagent. Size large work
 before it starts, so one request never spends the whole limit without warning. Normal work
-gets no extra steps: these rules apply only above the threshold.
+gets no extra steps: apart from the first rule, these rules apply only above the threshold.
+
+**Repeated steps never run as one call per item.** Every call re-reads the whole context,
+so N items done as N calls cost N × context. When the same step repeats over more than 5
+items (saving, checking, reading, searching), run it as one loop in one call (a script,
+`browser_run_code`, `web-facts`), or give each 5 to 8 items to a fresh subagent that writes
+results to a file and replies in a few lines. Once the session's context is large (over
+about 150k), hand even a few repeated steps to a subagent.
 
 **Threshold.** Any one of these:
 
@@ -57,24 +66,32 @@ gets no extra steps: these rules apply only above the threshold.
 - a Workflow run;
 - the same heavy task repeated over more than 5 items (questions, files, pages, PRs).
 
-**Above the threshold, estimate first.** Before the first agent starts, tell the user what
-runs (agent count, model, how many at once), the rough token total, and the share of the
-5-hour limit it may take. Per-agent figures, measured 2026-11-20:
+**Count real spend.** Every model call re-reads the agent's whole context, so an agent
+spends roughly calls × context size. The "usage" figure an agent reports is only its final
+context size, 60 to 100 times lower. Measure with `session-usage` (every session and
+agent in the last 5 hours). Measured 2026-12-01:
 
-- search or a short read: 30k to 60k tokens;
-- read, write and verify one section: 150k to 300k tokens;
-- work that views PDF pages or screenshots as images: the top of that range or more.
+- one 5-hour window ran out near 190M tokens, all sessions together;
+- a short agent (10 to 20 calls): 1M to 3M;
+- a long research agent (120 to 160 calls, context growing to 450k): 24M to 41M.
 
-On 2026-11-20, 16 Opus agents used up a whole 5-hour window, an estimated 3 to 4 million
-tokens. Below about 1 million tokens, state the estimate and proceed. Above it, wait for a
-go-ahead, then build one unit first and report its measured cost (from the agent's usage
-line) before starting the rest in parallel.
+**Above the threshold, estimate first.** Before the first agent starts, run
+`session-usage` to see what other sessions already spent, then tell the user what runs
+(agent count, model, how many at once), the rough token total, and its share of the
+window. Below about 10M (5% of a window), state the estimate and proceed. Above it, wait
+for a go-ahead, then build one unit first and report its measured cost from
+`session-usage` before starting the rest in parallel. Re-estimate whenever scope is added
+mid-run.
 
 **Save by routing, not by cutting.** Keep quality steps. Save tokens this way instead:
 
 - Keep each agent on its route above. Override a writer to Opus only when the step needs
   judgement, and say why.
 - Run at most 4 agents at once.
+- Keep each agent's context small, since every call re-reads it. Give one agent 5 to 8
+  items, have it write results to a file and reply in a few lines, and start a fresh agent
+  for the next batch. Send bulk page text through `web-facts` or `condense-url`, which
+  run on the local model, instead of reading it into context.
 - Subagents do not start their own subagents unless the brief allows it.
 
 **Other heavy runs.** State their cost up front too:
