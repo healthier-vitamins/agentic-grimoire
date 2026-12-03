@@ -27,7 +27,9 @@ Ask only what the sources can't answer and what would change the pattern, the de
 - whether a brand or design system already exists;
 - accessibility needs (screen reader, low vision, one-handed phone use).
 
-If the situation is a new idea with nothing to look up, suggest the user run `/grilling` (or `/grill-with-docs` inside a codebase with a glossary) first, then come back.
+If the input is a `/charrette` brief, take the four fields from its "For sketchbook" block and the places from its Flow section, and ask nothing it already answers.
+
+If the situation is a new idea with nothing to look up, suggest the user run `/charrette` first, then come back with the brief it writes.
 
 **Done when:** the brief is one paragraph naming the kind, core job, nouns with counts, frequency and device. Every fact names its source or is marked *assumed*.
 
