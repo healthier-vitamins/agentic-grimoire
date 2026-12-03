@@ -9,6 +9,7 @@
       "source": "./",
       "strict": false,
       "skills": [
+        "./skills/charrette",
         "./skills/chat-id",
         "./skills/codemap",
         "./skills/codewalk",
