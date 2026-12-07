@@ -43,7 +43,11 @@ main session runs:
 - codebase search → `Explore` (Haiku), rather than reading widely inline, so the
   orchestrator's context stays clean
 - web research over a list of items → `web-researcher` (Sonnet, small toolset, runs
-  `web-facts`)
+  `web-facts`) if installed; otherwise `researcher`, with 5 to 8 items per agent
+
+Some tools named in this file are optional: `web-researcher`, `web-facts`, `condense-url`
+and `session-usage`. Use each one only if it is installed, and use the fallback stated
+next to it otherwise.
 
 Keep planning and review on the main thread.
 
@@ -56,7 +60,7 @@ gets no extra steps: apart from the first rule, these rules apply only above the
 **Repeated steps never run as one call per item.** Every call re-reads the whole context,
 so N items done as N calls cost N × context. When the same step repeats over more than 5
 items (saving, checking, reading, searching), run it as one loop in one call (a script,
-`browser_run_code`, `web-facts`), or give each 5 to 8 items to a fresh subagent that writes
+`browser_run_code`, or `web-facts` if installed), or give each 5 to 8 items to a fresh subagent that writes
 results to a file and replies in a few lines. Once the session's context is large (over
 about 150k), hand even a few repeated steps to a subagent.
 
@@ -69,18 +73,20 @@ about 150k), hand even a few repeated steps to a subagent.
 **Count real spend.** Every model call re-reads the agent's whole context, so an agent
 spends roughly calls × context size. The "usage" figure an agent reports is only its final
 context size, 60 to 100 times lower. Measure with `session-usage` (every session and
-agent in the last 5 hours). Measured 2026-12-01:
+agent in the last 5 hours) if installed. Without it, estimate calls × context size from the
+figures below and say that the number is an estimate. Measured 2026-12-01:
 
 - one 5-hour window ran out near 190M tokens, all sessions together;
 - a short agent (10 to 20 calls): 1M to 3M;
 - a long research agent (120 to 160 calls, context growing to 450k): 24M to 41M.
 
 **Above the threshold, estimate first.** Before the first agent starts, run
-`session-usage` to see what other sessions already spent, then tell the user what runs
-(agent count, model, how many at once), the rough token total, and its share of the
-window. Below about 10M (5% of a window), state the estimate and proceed. Above it, wait
-for a go-ahead, then build one unit first and report its measured cost from
-`session-usage` before starting the rest in parallel. Re-estimate whenever scope is added
+`session-usage` (if installed) to see what other sessions already spent, then tell the user
+what runs (agent count, model, how many at once), the rough token total, and its share of
+the window. Below about 10M (5% of a window), state the estimate and proceed. Above it,
+wait for a go-ahead, then build one unit first and report its cost (measured with
+`session-usage`, or estimated from its call count and context size) before starting the
+rest in parallel. Re-estimate whenever scope is added
 mid-run.
 
 **Save by routing, not by cutting.** Keep quality steps. Save tokens this way instead:
@@ -90,8 +96,9 @@ mid-run.
 - Run at most 4 agents at once.
 - Keep each agent's context small, since every call re-reads it. Give one agent 5 to 8
   items, have it write results to a file and reply in a few lines, and start a fresh agent
-  for the next batch. Send bulk page text through `web-facts` or `condense-url`, which
-  run on the local model, instead of reading it into context.
+  for the next batch. If `web-facts` or `condense-url` is installed, send bulk page text
+  through it (they run on the local model) instead of reading it into context; otherwise
+  give the pages to a subagent that returns only the facts.
 - Subagents do not start their own subagents unless the brief allows it.
 
 **Other heavy runs.** State their cost up front too:
