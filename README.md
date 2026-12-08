@@ -32,7 +32,7 @@ npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex
 Optional: add the personal skills too:
 
 ```sh
-npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex -s workbook
+npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex -s familiar workbook
 ```
 
 _To pick skills one by one, drop the `-s` list. The picker groups them under Engineering and Personal; space on a group heading toggles the whole group._
@@ -129,6 +129,7 @@ Optional; not installed by the default command.
 
 | Skill | What it does |
 |---|---|
+| familiar | Answers everyday questions (trips, bookings, purchases) like a personal assistant: reads your mail, calendar, drive and signed-in sites first, then the web, and ends with up to two offers built from what it read. Fills in forms and payments in the shared browser but leaves the final click to you. Stays on until "stop familiar". **Use for questions about your own life, not code.** |
 | workbook | Turns maths questions into one printable revision sheet: the questions first, then worked solutions with every step written out and a graph under each. Answers are checked and graphs drawn by code, so they are exact. **Use when revising for a test.** Can also choose the questions from the course materials, and add an explanation to a step you ask about. |
 
 ## Work in progress
@@ -157,6 +158,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 - See a prototype run before it touches the project: `codewalk <idea>`
 
 **Personal**
+- Everyday questions answered from your own records: `familiar`
 - Revision sheet with worked solutions and graphs: `workbook`
 - Plan board from a chat export or spreadsheets: `sketchbook`
 
