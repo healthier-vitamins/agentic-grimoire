@@ -5,7 +5,7 @@ argument-hint: "[scope with a tally, or the work just finished]"
 disable-model-invocation: true
 ---
 
-Goal: prove each Done claim against the real thing, and show the proof and every defect so the user can check both at a glance. Output: one private artifact page. Every explanation on it is in points.
+Goal: prove each Done claim against the real thing, and show the proof and every defect so the user can check both at a glance. Output: one PDF report, built from `report-template.html` in this folder. Every explanation in it is in points.
 
 ## Exhibits
 
@@ -13,7 +13,7 @@ One **exhibit** per claim, followed by three points: **Claim**, **Look at** (the
 
 **Screen exhibit.** A screenshot of the running app at the moment that proves the claim.
 
-**Data exhibit.** Rows from the database, rendered as an image, carrying:
+**Data exhibit.** Rows from the database, rendered as an image (an HTML table screenshotted with Playwright at 2x: the query in a box above, SQL keywords bold, a row-number column, `N rows` below), carrying:
 
 - the query, above the rows
 - the filter, stated in words: this run's row IDs, or the run window from start to end
@@ -55,12 +55,11 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 3. **Drive the real app.** Use real searches and real sign-ins; a mock only when the claim is about the mock. Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot.
 4. **Take data exhibits.** Done when: every data claim has an exhibit.
 5. **Sweep for defects.** Run every check in Defects. Done when: every touched table, log, the console and the check commands are each marked clean or listed with their defects, and every defect has its exhibit and four points.
-6. **Publish.** One artifact page, in this order:
-   1. Summary: `Claim | Verdict | Exhibit`, then `Defect | Cause | Severity`.
-   2. **Before you commit**: actions only the user can take (regenerate a client, restart a server, split unrelated changes).
-   3. Claim exhibits, in claim order.
-   4. Defect exhibits, worst severity first.
-   5. **Deferred**: items left out on purpose, with the reason.
-   6. **Rows this run added**: every test row, so the user knows what to keep or clear.
+6. **Build the PDF.** Copy `report-template.html` into the scratchpad, fill it, and print it with Playwright: `page.pdf({ format: "A4", printBackground: true })`. Crop contact data and other sensitive fields out of every screenshot. Sections, in this order:
+   1. Title (the epic or feature), then one sub line: branch, ticket, date, database, run start time, and whether any tracked file changed.
+   2. Summary table: `# | Check | Result | Evidence`. Result is a PASS, FAIL or PARTIAL badge. Evidence is one sentence with the row IDs.
+   3. Note boxes: **Bugs found** (green when none block, red otherwise); **How the app was run** (ports, extra servers started, flags set, what was real and what was mocked, the LLM model); **Rows added to the database by this check**.
+   4. One section per claim, grouped in parts with a page break before each part: heading with its badge, one line on the expected behaviour, the exhibits each with a caption naming the table, filter or screen, then the points. Copied text goes in a clipboard box.
+   5. Last part: **Deferred** (with the reason), **Deviations** from the plan, mockup or build report, **Defects** as a table `# | Finding | Cause | Evidence | Severity`, then the New chat prompts, **Before you commit** (actions only the user can take), **CI/CD**, and **Cleanup** (servers started and stopped).
 
-   Put the page link in the tally's Evidence column for each inspected row; add each defect to the tally as a To do row. Done when: the page is published, its link is in chat, and the tally is updated.
+   Write the PDF to the scratchpad, give its full path in chat, and open it with `open`. Put the path in the tally's Evidence column for each inspected row; add each defect to the tally as a To do row. Done when: the PDF opens, every screenshot is legible at A4 width, its path is in chat, and the tally is updated.

@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@page{margin:14mm 13mm}
+body{font:12.5px/1.45 -apple-system,Helvetica,Arial,sans-serif;color:#1d1d1f;margin:0}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:0 0 6px;display:flex;align-items:center;gap:10px}h3{font-size:14px;margin:14px 0 4px}
+.sub{color:#666;margin:0 0 14px}
+.b{font-size:11px;font-weight:700;border-radius:4px;padding:2px 8px;color:#fff}.b.pass{background:#1b873f}.b.fail{background:#c62828}.b.partial{background:#c77700}.b.note{background:#555}
+table.sum{border-collapse:collapse;width:100%;margin:6px 0 14px}.sum td,.sum th{border:1px solid #d5d7db;padding:6px 8px;text-align:left;vertical-align:top}.sum th{background:#f0f1f4}
+.note{border-left:4px solid #c77700;background:#fff7e8;padding:8px 12px;margin:10px 0;font-size:12px}
+.note.g{border-color:#1b873f;background:#eaf6ee}.note.r{border-color:#c62828;background:#fdeeee}
+section{margin:0 0 20px}section.brk{page-break-before:always}.keep{page-break-inside:avoid}
+.what{margin:0 0 8px;color:#333}figure{margin:6px 0;border:1px solid #d5d7db;border-radius:4px;overflow:hidden;page-break-inside:avoid}figure img{display:block;width:100%}
+.pair{display:flex;gap:10px;align-items:flex-start;page-break-inside:avoid}.pair>div{flex:1;min-width:0}
+.cap{margin:2px 0 8px;color:#666;font-size:11px}ul{margin:6px 0 0;padding-left:18px}li{margin:2px 0}
+.clip{border:1px solid #d5d7db;border-radius:4px;background:#fafafa;padding:8px 10px;margin:6px 0;page-break-inside:avoid}.clip .lab{font-size:10.5px;color:#666;margin-bottom:4px}
+.clip pre{margin:0;font:11px/1.4 Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+code{font:11px Menlo,monospace;background:#f0f1f4;padding:1px 4px;border-radius:3px}
+.ev{font:11px/1.4 Menlo,monospace;background:#f7f8fa;border:1px solid #d5d7db;padding:8px 10px;white-space:pre-wrap;page-break-inside:avoid}
+</style></head><body>
+<h1>Feature name stock take</h1>
+<p class="sub">Branch ..., ticket .... Checked on ... against the local database <code>...</code>. Run started at HH:MM. No tracked source file was changed.</p>
+<table class="sum"><tr><th>#</th><th>Check</th><th>Result</th><th>Evidence</th></tr>
+<tr><td>1</td><td>Claim in a few words</td><td><span class="b pass">PASS</span></td><td>One sentence with the row IDs.</td></tr>
+</table>
+<div class="note g"><b>Bugs found: none that block.</b> ...</div>
+<div class="note"><b>How the app was run.</b><ul><li>...</li></ul></div>
+<div class="note"><b>Rows added to the local database by this check.</b> ...</div>
+
+<section class="brk"><h2>Part 1. ...</h2></section>
+<section><h2>1 Claim title <span class="b pass">PASS</span></h2>
+<p class="what">The expected behaviour, in one line.</p>
+<figure><img src="shots/db-example.png"></figure><p class="cap">Table ..., rows written in this run, oldest first.</p>
+<div class="clip"><div class="lab">Text on the clipboard after pressing the icon</div><pre>...</pre></div>
+<ul><li>Point.</li></ul></section>
+
+<section class="brk"><h2>Part N. Deferred, deviations, defects</h2>
+<h3>Deferred</h3><ul><li>...</li></ul>
+<h3>Deviations</h3><ul><li>...</li></ul>
+<h3>Defects</h3>
+<table class="sum"><tr><th>#</th><th>Finding</th><th>Cause</th><th>Evidence</th><th>Severity</th></tr>
+<tr><td>1</td><td>...</td><td>...</td><td>...</td><td>...</td></tr></table>
+<h3>New chat prompts</h3><ul><li>...</li></ul>
+<h3>Before you commit</h3><ul><li>...</li></ul>
+<h3>CI/CD</h3><ul><li>...</li></ul>
+<h3>Cleanup</h3><ul><li>...</li></ul>
+</section>
+</body></html>
