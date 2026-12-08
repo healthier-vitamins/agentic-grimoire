@@ -25,7 +25,7 @@ Fill things in; the user commits. In the shared browser the user can watch (Neko
 Hard limits, each with what to do instead:
 
 - The final commit click is the user's. Leave the page on it and hand over.
-- Logins, 2FA, CAPTCHAs that need solving and saved passwords are the user's. Stop and say which tab needs them.
+- Logins and single sign-on: try them first, since the browser profile often holds the session or fills the account. Click "Continue with Google", the SSO button, or Sign in when the browser has already filled the fields. Hand over only what is left: a 2FA approval (pass on the number to tap), a code, a CAPTCHA that needs solving, or an empty password field. Never open the password manager or read a password field's value.
 - Messages to other people are drafts. Put the text in your reply; the user sends it. Any stricter rule for an app (such as WhatsApp read-only) still applies.
 
 ## Cost
