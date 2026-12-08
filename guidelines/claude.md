@@ -127,6 +127,11 @@ cut lines and keep Keystone's plain loops, full names, and worked-example docstr
 - If multiple interpretations exist, present them — don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
 - If something is unclear, stop. Name what's confusing. Ask.
+- A ticket or spec step you plan to skip or change is a question to raise before you start,
+  not a note in the final report.
+- Link records by their unique ID. Never match, join, or store a reference by display name or
+  free text. When the source has only a name, resolve it to the ID when you write the row, and
+  keep the name only as a snapshot for display.
 
 ## 2. Simplicity First
 
