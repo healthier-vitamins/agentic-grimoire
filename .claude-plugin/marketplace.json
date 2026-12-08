@@ -14,6 +14,8 @@
         "./skills/codemap",
         "./skills/codewalk",
         "./skills/compass",
+        "./skills/dry-run",
+        "./skills/inspection",
         "./skills/keystone",
         "./skills/keystone-react",
         "./skills/oracle",
@@ -21,6 +23,7 @@
         "./skills/scribe",
         "./skills/sketchbook",
         "./skills/skillsmith",
+        "./skills/tally",
         "./skills/ticketsmith",
         "./skills/watermark"
       ]
