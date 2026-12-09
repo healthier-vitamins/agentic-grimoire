@@ -32,6 +32,7 @@ The scope filter decides what an exhibit shows, never what gets checked. Sweep t
 - **Screen bugs**: wrong or broken display seen while taking screen exhibits (`Period: >> September 2026` with an empty first value).
 - **Checks**: every failing lint, typecheck or test, with its output.
 - **Gaps**: anything the plan, mockup or ticket asks for that the build lacks.
+- **Edges**: for each input the run added or changed, try empty, whitespace only, zero, negative, very large, long text with no spaces, HTML or script text, non-ASCII and currency symbols, max length + 1, and a double submit. For each screen the run touched, check 320 px wide, dark mode, the empty state, 50+ rows, and an error state from each backend it calls (401, 500, timeout). Probe a parser or validator through code: one script runs a table of input and expected output, and each failing case becomes a test row.
 
 Each defect gets its own exhibit (screenshot, rows, log lines or test output) and these points:
 
@@ -52,12 +53,12 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 
 1. **List claims.** Take the tally's Done and In progress rows, or the work just finished. Done when: every claim has an ID and a planned exhibit type.
 2. **Mark the baseline.** Before driving the app, record the start time, each log file's current length, and, for each table the run will touch, its row count and highest ID. Done when: every touched table and log has a baseline.
-3. **Drive the real app.** Use real searches and real sign-ins; a mock only when the claim is about the mock. Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot.
+3. **Drive the real app.** Use real searches and real sign-ins; a mock only when the claim is about the mock, or to force an error state for Edges (label it in **How the app was run**). Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot.
 4. **Take data exhibits.** Done when: every data claim has an exhibit.
 5. **Sweep for defects.** Run every check in Defects. Done when: every touched table, log, the console and the check commands are each marked clean or listed with their defects, and every defect has its exhibit and four points.
 6. **Build the PDF.** Copy `report-template.html` into the scratchpad, fill it, and print it with Playwright: `page.pdf({ format: "A4", printBackground: true })`. Crop contact data and other sensitive fields out of every screenshot. Sections, in this order:
    1. Title (the epic or feature), then one sub line: branch, ticket, date, database, run start time, and whether any tracked file changed.
-   2. Summary table: `# | Check | Result | Evidence`. Result is a PASS, FAIL or PARTIAL badge. Evidence is one sentence with the row IDs.
+   2. Summary table: `# | Check | Result | Evidence`. Result is a PASS, FAIL or PARTIAL badge. Evidence is one sentence with the row IDs. The last row is `Edges | N probed, M failed`.
    3. Note boxes: **Bugs found** (green when none block, red otherwise); **How the app was run** (ports, extra servers started, flags set, what was real and what was mocked, the LLM model); **Rows added to the database by this check**.
    4. One section per claim, grouped in parts with a page break before each part: heading with its badge, one line on the expected behaviour, the exhibits each with a caption naming the table, filter or screen, then the points. Copied text goes in a clipboard box.
    5. Last part: **Deferred** (with the reason), **Deviations** from the plan, mockup or build report, **Defects** as a table `# | Finding | Cause | Evidence | Severity`, then the New chat prompts, **Before you commit** (actions only the user can take), **CI/CD**, and **Cleanup** (servers started and stopped).
