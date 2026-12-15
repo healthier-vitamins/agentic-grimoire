@@ -76,3 +76,13 @@ The interview discipline, everywhere a skill talks to its user:
 - **Vocabulary discipline.** Define terms exactly and list the near-synonyms to avoid ("say *seam*, not boundary") — consistent language is the whole point. Record **rejected framings** so future readers know what was considered and why it lost.
 - **Cite the giants.** A borrowed concept names its source (Feathers' seams, Fowler's smells, Bjork's desirable difficulty) — never uncredited.
 - **Prune relentlessly.** Sentence by sentence, run the no-op test — does this change behaviour versus the default? A failing sentence is deleted whole, not trimmed. Without this discipline every skill sediments.
+
+## 10. Generalise
+
+A skill is prompted by one scenario and spends its life on others. A line **overfits** (machine learning's term) when it works only for the scenario that prompted it.
+
+- **Domain** — the skill's purpose sentence sets how far it must reach. A skill bound to one project on purpose has that project as its domain, so the project's own names and paths belong in it.
+- **Held-out test** — name three cases inside the domain that the prompting scenario did not supply, as unlike each other as the domain allows. Walk every line against each case. A line that gives wrong guidance or has nothing to refer to there overfits.
+- **Cure** — replace the line with the rule the scenario was one instance of. If it is right for only some cases, keep it and state the condition that selects them.
+- **Floor** — stop at the most general wording that still passes the no-op test (§9). "Run `npm test`" generalises to "run the project's own test command"; "verify your work" has gone too far.
+- **Examples illustrate** — state the rule so that it stands with the example deleted, then mark the example as one.

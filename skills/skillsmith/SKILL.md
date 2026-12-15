@@ -45,7 +45,7 @@ Format each question as:
 
 **Round 1**
 
-1. **Purpose + leading word** — what the skill does in one sentence, and the single pretrained concept that anchors it (*forge*, *triage*, *fog of war*). Propose a candidate.
+1. **Purpose + leading word** — what the skill does in one sentence, pitched at the whole domain it serves rather than the scenario that prompted it, and the single pretrained concept that anchors it (*forge*, *triage*, *fog of war*). Propose a candidate.
 2. **Invocation** — model-invoked (agent can fire it; description costs context load every turn) or user-invoked (zero context load; the user's memory pays cognitive load). Recommend user-invoked unless the agent or another skill must reach it autonomously.
 
 **Round 2** (depends on the purpose)
@@ -71,15 +71,16 @@ Settle the remaining design yourself, from the answers:
 
 Write the full draft, then prune it against `style.md`:
 
+- Run the **held-out test** (§10) on every line, and generalise each one that **overfits**.
 - Run the **no-op test** on every sentence: would the agent behave this way anyway? Delete the sentence, keep no residue.
 - Reframe every prohibition as the positive behaviour; keep a bare "don't" only as a hard guardrail with an "instead" beside it.
 - Hunt **leading-word collapses**: any triad or restated quality becomes one pretrained word.
 
-**Done when:** every remaining sentence changes agent behaviour, and every step ends on a checkable completion criterion.
+**Done when:** no line overfits, every remaining sentence changes agent behaviour, and every step ends on a checkable completion criterion.
 
 ### Step 5 — Draft review
 
-Present the complete draft plus one line of rationale per *derived* decision (disclosure placement, description, calibration). The user corrects here — edits, not another interview. Write the files only on their confirmation, following the conventions found in Step 1.
+Present the complete draft, the held-out cases it was tested on, and one line of rationale per *derived* decision (disclosure placement, description, calibration). The user corrects here — edits, not another interview. Write the files only on their confirmation, following the conventions found in Step 1.
 
 ---
 

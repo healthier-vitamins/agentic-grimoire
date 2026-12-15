@@ -8,6 +8,12 @@ One row per failure mode. Walk **every** row against the target skill; mark each
 - Smell: no completion criterion, or an uncheckable one ("make sure it's good", "review thoroughly").
 - Fix: rewrite as a checkable, where-it-matters exhaustive condition ("every rubric row marked clear or flagged").
 
+## Overfitting — §10
+
+- Trigger: every line, walked against three held-out cases; first the names, paths, tools, counts, and examples taken from one scenario.
+- Smell: a line that misguides or refers to nothing in a held-out case, or an example standing in for the rule it should illustrate.
+- Fix: generalise to the underlying rule, or state the condition under which the line applies; stop before it becomes a no-op.
+
 ## Duplication — §9
 
 - Trigger: any meaning appearing in more than one place — body vs description, two sections, skill vs its references.
