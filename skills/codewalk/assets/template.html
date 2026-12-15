@@ -1,616 +1,796 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap">
+<meta name="claude:search" content="__TITLE__: a code walkthrough that replays recorded runs. Each run is one scroll of real code, where a jigsaw flowchart fills in step by step and an underlined name opens its recorded value. Any step can be stepped through line by line, like a time-travel debugger.">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;600&family=Space+Grotesk:wght@600&display=swap" rel="stylesheet">
 <style>
-/* Chapter stories: chapters stack vertically, a chapter's steps slide horizontally, and the
-   segmented bar at the top is the only navigation. "step through this" opens the recording in a
-   time-travel debugger, in a dialog over the story. */
-:root {
-  --bg: #f3f6f5; --card: #ffffff; --fg: #17201f; --muted: #56625f; --line: #d7dfdd;
-  --accent: #0e6f68; --accent-soft: #e1f0ee; --code-bg: #eef2f1; --mark: #fbe7a6; --mark-strong: #e0b53a;
-  --ok: #1f7a3a; --ok-bg: #e3f3e7; --bad: #a3262a; --bad-bg: #fbe4e4;
-  --t-key: #7a3e9d; --t-str: #8a5a00; --t-num: #0e6f68; --t-com: #7d8b88; --t-fn: #1d4f91; --t-cls: #9b4d00;
-  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
-  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
-  color-scheme: light;
+:root { color-scheme: light dark;
+  --bg: light-dark(#f4f6f5, #0f1514); --card: light-dark(#ffffff, #172020); --fg: light-dark(#17201e, #e4ecea); --muted: light-dark(#55635f, #9aa9a5);
+  --line: light-dark(#d3dcd9, #2b3735); --accent: light-dark(#0f6e63, #5cc4b9); --on-accent: light-dark(#ffffff, #0b1413); --soft: light-dark(#dceeea, #1d3331);
+  --code: light-dark(#ecf0ee, #1f2a29); --now: light-dark(#f2b632, #f0c46a); --on-now: #1d1600;
+  --t-key: light-dark(#7a3aa8, #d1a3f0); --t-str: light-dark(#7a5200, #f0c46a); --t-com: light-dark(#5f6d69, #8f9f9b); --t-fn: light-dark(#1d55a8, #8fb8f5); --t-cls: light-dark(#9a4a00, #f0b170);
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; }
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-snap-type: y proximity; scroll-padding-top: 24px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 "IBM Plex Sans", system-ui, sans-serif; overflow-x: clip; }
+h1, h2 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.75rem; } p { margin: 0; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--mono); font-size: 0.88em; background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+.page { max-width: 1240px; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 48px; }
+.map { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+.board { position: relative; }
+.board svg { display: block; width: 100%; height: auto; overflow: visible; }
+.piece { fill: transparent; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; transition: fill .35s; }
+.piece.done { fill: var(--accent); stroke: var(--bg); stroke-width: 2; stroke-dasharray: none; }
+.piece.now { fill: var(--now); stroke: var(--bg); stroke-width: 2; stroke-dasharray: none; }
+.spot { position: absolute; border: 0; background: none; padding: 4px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 13px; line-height: 1.2; color: var(--muted); }
+.spot b { font-family: var(--mono); font-weight: 500; }
+.spot.done { color: var(--on-accent); } .spot.now { color: var(--on-now); }
+.status { color: var(--muted); }
+.status b { color: var(--fg); font-weight: 600; }
+
+.pick { width: 100%; min-height: 44px; padding: 0 12px; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; text-overflow: ellipsis; }
+.cover { scroll-snap-align: start; padding-top: 48px; display: grid; gap: 16px; }
+.cover + .step { min-height: 0; padding-top: 40px; }
+.cover p, .cover details { max-width: 68ch; }
+.next-run { justify-self: start; align-self: start; min-height: 48px; padding: 8px 18px; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); text-align: left; }
+.step { min-height: 100vh; min-height: 100svh; scroll-snap-align: start; padding: 32px 0 48px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+.eyebrow { color: var(--muted); font-size: 0.9rem; }
+.gist { font-weight: 600; }
+.deep { --rail: 22px; padding-left: calc(var(--depth) * var(--rail)); background: repeating-linear-gradient(90deg, var(--accent) 0 3px, transparent 3px var(--rail)) 0 0 / calc(var(--depth) * var(--rail)) 100% no-repeat; }
+.trail { display: grid; }
+.here { display: grid; gap: 16px; padding-block: 12px; }
+.move { display: grid; gap: 4px; font-size: 0.95rem; }
+.move p { display: grid; grid-template-columns: 1.5em minmax(0, 1fr); }
+.move svg { width: 18px; height: 18px; margin-top: 3px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.move .hop { color: var(--muted); }
+.old { width: 100%; border: 0; background: none; text-align: left; min-height: 44px; padding: 4px 0 4px 8px; display: grid; grid-template-columns: 1.6em minmax(0, 1.5fr) minmax(0, 1fr); gap: 10px; align-items: center; font-family: var(--mono); font-size: 13px; }
+.old:hover { background: var(--soft); }
+.old .n { color: var(--muted); }
+.old .src, .old .gave { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.old .gave { color: var(--accent); }
+.old[aria-expanded=true] { background: var(--soft); }
+.old.open .src { font-weight: 500; }
+.old.open .gave { color: var(--fg); background: color-mix(in srgb, var(--now) 30%, transparent); justify-self: start; max-width: 100%; padding: 1px 8px; border-radius: 4px; }
+.ln.gap { color: var(--muted); }
+.more { justify-self: start; text-align: left; border: 0; background: none; color: var(--accent); min-height: 44px; padding: 0 12px; font-size: 0.9rem; }
+.code { background: var(--code); border-radius: 10px; overflow: hidden; }
+.code.current { box-shadow: inset 4px 0 0 var(--now); }
+.file { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.file b { color: var(--fg); font-weight: 500; }
+.file button { border: 0; background: none; color: var(--accent); font: 600 0.9rem "IBM Plex Sans", system-ui, sans-serif; min-height: 44px; margin: -8px -8px -8px auto; padding: 0 8px; }
+.file button:hover { text-decoration: underline; }
+.lines { padding: 8px 0; font-family: var(--mono); font-size: 14px; line-height: 1.65; }
+.ln { display: grid; grid-template-columns: 3.8em minmax(0, 1fr); padding-right: 14px; }
+.ln .no { color: var(--muted); text-align: right; padding-right: 12px; user-select: none; }
+.ln .t { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ln.key { background: color-mix(in srgb, var(--now) 22%, transparent); }
+.k,.kn,.kc,.kd,.kr,.kt,.ow { color: var(--t-key); } .s,.s1,.s2,.sa,.se,.si,.sb,.sd { color: var(--t-str); }
+.c,.c1,.cm { color: var(--t-com); } .nf,.fm { color: var(--t-fn); } .nc,.nb,.bp,.nd { color: var(--t-cls); }
+.ln .set { color: var(--accent); padding-left: 2ch; } .ln .set::before { content: "→ "; }
+.stepper { height: 100vh; height: 100dvh; padding: 24px 0; display: flex; flex-direction: column; gap: 12px; }
+.stepper[hidden] { display: none; }
+.stepper header { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; }
+.stepper h2 { font-size: 1.3rem; overflow-wrap: anywhere; }
+.stepper .say { min-height: 1.55em; }
+.stepper .deep { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 160px; }
+.stepper .trail .deep { min-height: 0; }
+.stepper .wait { min-height: 32px; padding: 4px 0 4px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; font: 13px/1.6 var(--mono); }
+.stepper .wait span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .stepper .wait span:last-child { color: var(--muted); }
+.stepper .code { display: flex; flex-direction: column; min-height: 0; }
+.stepper .lines { position: relative; overflow: auto; overscroll-behavior: contain; }
+.keys { display: flex; flex-wrap: wrap; gap: 8px; }
+.keys button, .quit { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow-wrap: anywhere; }
+.quit { flex: none; }
+.keys .main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.keys button:disabled { opacity: .45; cursor: default; }
+.gives { font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
+.gives span { color: var(--muted); } .gives b { font-weight: 500; color: var(--accent); }
+.name-ref { cursor: pointer; text-decoration: underline dotted var(--accent) 1.5px; text-underline-offset: 4px; border-radius: 3px; }
+.name-ref:hover, .name-ref.on { background: var(--accent); color: var(--on-accent); text-decoration: none; }
+.tip { color: var(--muted); font-size: 0.9rem; }
+.pop { position: fixed; z-index: 5; width: min(560px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .22); display: flex; flex-direction: column; overflow: hidden; }
+.pop[hidden] { display: none; }
+.pop header { display: flex; align-items: center; gap: 10px; padding: 0 0 0 14px; border-bottom: 1px solid var(--line); min-height: 44px; }
+.pop header b { font: 500 14px var(--mono); overflow-wrap: anywhere; }
+.pop header span { color: var(--muted); font-size: 0.85rem; flex: 1; }
+.pop header button { border: 0; background: none; color: var(--accent); min-width: 60px; min-height: 44px; }
+.pop pre { margin: 0; padding: 10px 14px; overflow: auto; overscroll-behavior: contain; max-height: min(320px, 42vh); font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pop nav { display: none; }
+details { border-top: 1px solid var(--line); } summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); cursor: pointer; }
+details h3 { font-size: 0.95rem; margin: 8px 0 2px; } ul { margin: 0; padding-left: 1.2em; } li::marker { color: var(--accent); }
+
+@media (max-width: 899px) {
+  html { scroll-padding-top: calc(var(--map, 250px) + 6px); }
+  .page { display: block; padding: 0 16px; }
+  .map { top: 0; z-index: 2; height: auto; gap: 6px; padding: 10px 0 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .spot { gap: 2px; }
+  .cover { padding-top: 20px; gap: 12px; }
+  .stepping .board, .stepping .pick { display: none; }
+  .stepper { height: calc(100svh - var(--map, 48px)); padding: 10px 0; gap: 8px; } .stepper h2 { font-size: 1.05rem; }
+  .stepper .file span span { display: none; } .stepper .wait { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  /* At the thumb, and in fixed places, so repeated taps hit the same button. */
+  .keys { order: 1; margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; } .keys button { padding: 0 8px; } .keys .into { grid-column: 1 / -1; order: -1; }
+  .spot { padding: 0; font-size: 14px; }
+  .status { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step { min-height: calc(100svh - var(--map, 244px)); justify-content: flex-start; padding: 16px 0 40px; gap: 12px; }
+  h2 { font-size: 1.45rem; } .deep { --rail: 12px; } .here { gap: 12px; }
+  .old { grid-template-columns: 1.4em minmax(0, 1fr); gap: 0 8px; }
+  .old .gave { grid-column: 2; }
+  .lines { font-size: 13px; } .ln { grid-template-columns: 3.6em minmax(0, 1fr); }
 }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0f1514; --card: #172020; --fg: #e4ecea; --muted: #9aa9a5; --line: #2b3735;
-  --accent: #5cc4b9; --accent-soft: #1d3331; --code-bg: #1f2a29; --mark: #3b3418; --mark-strong: #8a7224;
-  --ok: #7fd897; --ok-bg: #173323; --bad: #f29a9c; --bad-bg: #3a1c1d;
-  --t-key: #d1a3f0; --t-str: #f0c46a; --t-num: #5cc4b9; --t-com: #7f8f8b; --t-fn: #8fb8f5; --t-cls: #f0b170;
-  color-scheme: dark } }
-:root[data-theme="dark"] {
-  --bg: #0f1514; --card: #172020; --fg: #e4ecea; --muted: #9aa9a5; --line: #2b3735;
-  --accent: #5cc4b9; --accent-soft: #1d3331; --code-bg: #1f2a29; --mark: #3b3418; --mark-strong: #8a7224;
-  --ok: #7fd897; --ok-bg: #173323; --bad: #f29a9c; --bad-bg: #3a1c1d;
-  --t-key: #d1a3f0; --t-str: #f0c46a; --t-num: #5cc4b9; --t-com: #7f8f8b; --t-fn: #8fb8f5; --t-cls: #f0b170;
-  color-scheme: dark }
-
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 16px; line-height: 1.5; overflow: hidden; }
-button { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.feed { height: 100%; overflow-y: auto; overflow-x: hidden; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; outline: none; }
-.feed::-webkit-scrollbar, .track::-webkit-scrollbar { display: none; }
-.chapter { height: 100%; scroll-snap-align: start; scroll-snap-stop: always; }
-.track { height: 100%; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
-.slide { flex: 0 0 100%; min-width: 0; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: flex; align-items: center; justify-content: center;
-  padding: calc(env(safe-area-inset-top, 0px) + 68px) max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 20px) max(16px, env(safe-area-inset-left, 0px)); }
-.inner { width: 100%; max-width: 760px; max-height: 100%; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.inner > * { flex: none; min-width: 0; }
-.slide.edge .inner { max-width: 600px; }
-.inner > .flow { flex: 0 1 auto; min-height: 3.5em; overflow-y: auto; }
-
-h1, h2, h3 { font-family: var(--f-display); margin: 0; line-height: 1.15; text-wrap: balance; }
-h1 { font-size: 2.2rem; }
-h2 { font-size: 1.6rem; }
-p { margin: 0; }
-code { font-family: var(--f-mono); font-size: 0.85em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
-.tag { font-family: var(--f-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
-.gist { font-size: 1.12rem; font-weight: 600; text-wrap: pretty; }
-.big { font-size: 1.12rem; }
-.muted { color: var(--muted); }
-.small { font-size: 0.85rem; }
-.real { border-left: 3px solid var(--accent); padding-left: 14px; }
-.inner > .real { flex: 0 1 auto; min-height: 3em; overflow-y: auto; }
-.real b { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 500; margin-right: 6px; }
-.pill { align-self: flex-start; font-family: var(--f-mono); font-size: 0.78rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 11px; border-radius: 99px; overflow-wrap: anywhere; }
-.ok { color: var(--ok); background: var(--ok-bg); }
-.bad { color: var(--bad); background: var(--bad-bg); }
-.staged { color: var(--fg); background: var(--mark); }
-
-/* Code: shrinks and scrolls inside the card so the values never leave the screen. */
-.inner > .code { flex: 0 1 auto; min-height: 96px; }
-.code { display: flex; flex-direction: column; background: var(--code-bg); border-radius: 10px; overflow: hidden; }
-.code-head { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding: 6px 8px 6px 14px; font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); border-bottom: 1px solid var(--line); }
-.code-head > span { overflow-wrap: anywhere; min-width: 0; }
-.tools { display: flex; gap: 2px; margin-left: auto; }
-.quiet { font: inherit; color: var(--accent); background: none; border: 0; padding: 4px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
-.quiet:hover, .quiet[aria-pressed="true"] { background: var(--accent-soft); }
-.quiet:disabled { color: var(--muted); cursor: default; background: none; }
-.code-body { overflow: auto; min-height: 0; padding: 8px 0; font-family: var(--f-mono); font-size: 0.8rem; line-height: 1.55; }
-.ln { display: grid; grid-template-columns: 3.4em minmax(0, 1fr); }
-.ln .lnum { color: var(--muted); opacity: .7; text-align: right; padding-right: 14px; user-select: none; font-variant-numeric: tabular-nums; }
-.ln .t { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 16px; }
-.ln.ran { background: color-mix(in srgb, var(--mark) 45%, transparent); }
-.ln.hit { background: var(--mark); box-shadow: inset 3px 0 0 var(--mark-strong); }
-.ln.hit .lnum { opacity: 1; color: var(--fg); }
-.code-body mark.same { color: inherit; background: var(--accent-soft); border-radius: 2px; box-shadow: 0 0 0 1px var(--accent); }
-.context[hidden], .code-body[hidden] { display: none; }
-.context { overflow: auto; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 0.92rem; }
-.context .tag { margin-right: 6px; }
-/* Pygments' short classes. */
-.k, .kn, .kc, .kd, .kr, .kt, .ow { color: var(--t-key); }
-.s, .s1, .s2, .sa, .se, .si, .sb, .sr, .sx, .sd { color: var(--t-str); }
-.c, .c1, .cm, .ch, .cs, .cp { color: var(--t-com); font-style: italic; }
-.nf, .fm { color: var(--t-fn); }
-.nc, .nb, .bp, .nd { color: var(--t-cls); }
-.mi, .mf, .mh, .mo, .mb { color: var(--t-num); }
-
-/* Values: two columns, one line each; tap a long one to open it in place. */
-.inner > .rows { flex: 0 1 auto; min-height: 5.5em; }
-.rows { overflow-y: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 2px 14px; display: flex; flex-direction: column; }
-.rows .row { flex: none; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 16px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.rows .row:last-child { border-bottom: 0; }
-.rows .name { font-family: var(--f-mono); font-size: 0.8rem; color: var(--muted); white-space: nowrap; max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
-.rows .val { font-family: var(--f-mono); font-size: 0.82rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; text-align: left; padding: 0; border: 0; background: none; }
-.rows button.val { cursor: pointer; }
-.rows button.val:hover { color: var(--accent); }
-.rows .row.open { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.rows .row.open .name { max-width: none; }
-.rows .row.open .val { white-space: pre-wrap; overflow-wrap: anywhere; text-overflow: clip; }
-.rows .ask { justify-self: start; font-family: var(--f-body); font-size: 0.78rem; }
-.rows .note { padding: 8px 0; color: var(--muted); font-size: 0.9rem; }
-.ask-text { width: 100%; font: 12px var(--f-mono); margin-top: 4px; }
-
-.list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
-.entry { font-family: var(--f-mono); font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
-.switch { align-self: flex-start; max-width: 100%; font-family: var(--f-mono); font-size: 0.85rem; color: var(--accent); background: none; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
-.switch:hover { background: var(--accent-soft); }
-.hint { font-family: var(--f-mono); font-size: 0.78rem; color: var(--muted); }
-.flow h3 { margin: 0 0 4px; font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
-.flow { display: grid; gap: 10px; }
-
-/* The one navigation element: thin segments for the current chapter's steps, with its name beside them. */
-.bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; background: var(--bg);
-  padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px)); }
-.bar-in { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
-.segs { display: flex; gap: 4px; }
-.segs button { flex: 1; height: 16px; padding: 6px 0; border: 0; background: none; cursor: pointer; }
-.segs button i { display: block; height: 4px; border-radius: 2px; background: var(--line); transition: background .2s; }
-.segs button.done i { background: var(--accent); }
-.segs button:hover i { background: var(--muted); }
-.segs button.done:hover i { background: var(--accent); }
-.where-am-i { display: flex; justify-content: space-between; gap: 12px; font-family: var(--f-mono); font-size: 0.72rem; color: var(--muted); }
-.where-am-i b { font-weight: 500; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.where-am-i span { white-space: nowrap; font-variant-numeric: tabular-nums; }
-
-/* The debugger: one dialog over the story, closed by Esc or its Close button. */
-.dbg { width: min(1180px, calc(100vw - 24px)); height: calc(100dvh - 24px); max-height: none; max-width: none; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--fg); }
-.dbg::backdrop { background: rgb(0 0 0 / .35); }
-.dbg[open] { display: flex; flex-direction: column; }
-.dbg-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px 8px; }
-.dbg-head .at { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.dbg-head .fn { font-family: var(--f-mono); font-weight: 500; overflow-wrap: anywhere; }
-.dbg-head .sub { font-family: var(--f-mono); font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
-.dbg-head .story { font-size: 0.85rem; color: var(--accent); }
-.dbg-bar { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
-.dbg-bar button, .close { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 5px 10px; cursor: pointer; font-size: 0.85rem; white-space: nowrap; }
-.dbg-bar button:disabled { opacity: .4; cursor: default; }
-.dbg-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; padding: 12px 16px 16px; }
-.dbg-panes > * { min-height: 0; min-width: 0; overflow: auto; }
-.dbg-panes .code-body { overflow: visible; }
-.side { display: flex; flex-direction: column; gap: 12px; }
-.side h3 { font-family: var(--f-mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
-.vars { display: flex; flex-direction: column; gap: 6px; font-family: var(--f-mono); font-size: 0.8rem; }
-.vars .one, .vars details { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.vars summary { cursor: pointer; }
-.vars details[open] > summary .label { display: none; }
-.vars .vname { color: var(--t-fn); font-weight: 500; }
-.vars .changed { background: var(--mark); }
-.vars .value { margin-top: 4px; }
-.vars .group > .vars { margin-top: 6px; }
-.stack { list-style: none; margin: 0; padding: 0; font-family: var(--f-mono); font-size: 0.78rem; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
-.stack li:first-child { font-weight: 500; }
-
-@media (max-width: 760px) {
-  .dbg-panes { display: flex; flex-direction: column; overflow-y: auto; }
-  .dbg-panes > * { flex: none; overflow: visible; }
+/* Touch: the popup is a sheet at the bottom edge, and the other names on the line are big buttons. */
+@media (max-width: 899px), (hover: none) {
+  .pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; border-width: 2px 0 0; border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom, 0); }
+  .pop pre { max-height: 34vh; }
+  .pop nav { display: flex; gap: 8px; overflow-x: auto; padding: 8px 14px; border-top: 1px solid var(--line); }
+  .pop nav button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: none; font: 14px var(--mono); }
+  .pop nav button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+  .lines { line-height: 1.95; }
+  #steps { padding-bottom: 30vh; } .stepper .lines::after { content: ""; display: block; height: 45vh; } /* room to lift the last line above the sheet */
 }
-@media (max-width: 600px) {
-  h1 { font-size: 1.75rem; } h2 { font-size: 1.3rem; }
-  .slide { padding-bottom: 14px; }
-  .inner { gap: 11px; }
-  .gist, .big { font-size: 1.02rem; }
-  .real { font-size: 0.92rem; }
-  .rows .name { max-width: 8.5em; }
-  .code-body { font-size: 0.74rem; }
-}
-@media (prefers-reduced-motion: reduce) { .segs button i { transition: none; } }
+@media (max-width: 599px) { .spot span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .piece { transition: none; } }
 </style>
 </head>
 <body>
-<header class="bar"><nav class="bar-in" aria-label="Steps in this chapter">
-  <div class="segs" id="segs"></div>
-  <div class="where-am-i"><b id="chapter-title"></b><span id="chapter-count" aria-live="polite"></span></div>
-</nav></header>
-<main class="feed" id="feed" tabindex="-1" aria-label="Recorded run"></main>
-<dialog class="dbg" id="dbg" aria-label="Step through the recording"></dialog>
-
-<script type="application/json" id="data">/*__DATA__*/null</script>
+<div class="page">
+  <nav class="map" aria-label="Flow of the run">
+    <select class="pick" id="pick" aria-label="Choose a run"></select>
+    <div class="board" id="board"></div>
+    <p class="status" id="status" aria-live="polite"></p>
+  </nav>
+  <main>
+    <div id="steps"></div>
+    <section class="stepper" id="stepper" aria-label="Step through the run" tabindex="-1" hidden></section>
+  </main>
+</div>
+<div class="pop" id="pop" role="dialog" aria-label="Recorded value" hidden>
+  <header><b></b><span></span><button type="button">Close</button></header>
+  <pre tabindex="0"></pre>
+  <nav aria-label="Other names on this line"></nav>
+</div>
+<script type="application/json" id="data">__DATA__</script>
 <script>
-(function () {
-  "use strict";
+{
   const DATA = JSON.parse(document.getElementById("data").textContent);
-  const WORKFLOWS = DATA.workflows;
-  const el = (tag, attrs, ...kids) => {
+  let run = null, STEPS = [], sections = []; // the run on screen
+  const el = (tag, attrs = {}, ...kids) => {
     const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (k === "class") node.className = v;
-      else if (k === "html") node.innerHTML = v;
-      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
-      else if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v);
+    for (const [name, value] of Object.entries(attrs)) {
+      if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+      else if (name === "html") node.innerHTML = value;
+      else node.setAttribute(name, value);
     }
-    for (const kid of kids.flat()) if (kid !== null && kid !== undefined) node.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    node.append(...kids.flat(Infinity).filter((kid) => kid !== null && kid !== ""));
     return node;
   };
-  // `text` in walkthrough prose is a name from the code.
   const prose = (text) => text.split("`").map((part, i) => i % 2 ? el("code", {}, part) : part);
-  const textOf = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
-  const shortName = (fn) => fn.split(".").slice(1).join(".") || fn;
+  const points = (text) => el("ul", {}, text.split(/(?<=[.!?]['")]?)\s+(?=[A-Z`'])/).map((sentence) => el("li", {}, prose(sentence))));
 
-  // ---- code lines, highlighted by the build ----------------------------------------------------
-  // `marks.hit` and `marks.ran` are Sets of line numbers to mark and to tint.
-  function codeLines(path, from, to, marks) {
-    const lines = DATA.sources[path] || [];
-    const body = el("div", { class: "code-body" });
-    for (let n = Math.max(1, from); n <= to && n <= lines.length; n++) {
-      const html = lines[n - 1] || " ";
-      // A wrapped line continues 4 columns past its own indent, so the block structure stays visible.
-      const hang = textOf(html).match(/^ */)[0].length + 4;
-      const cls = "ln" + (marks.hit && marks.hit.has(n) ? " hit" : "") + (marks.ran && marks.ran.has(n) ? " ran" : "");
-      body.append(el("div", { class: cls, "data-n": n }, el("span", { class: "lnum" }, n), el("span", { class: "t", style: `padding-left:${hang}ch;text-indent:-${hang}ch`, html })));
-    }
-    return body;
+  // ---- the puzzle: one row per chapter, read like a snake, so each tab points at the next step ----
+  const narrow = matchMedia("(max-width: 899px)");
+  let pieces = [], spots = [];
+
+  // A side of a piece from (x1,y1) to (x2,y2), clockwise: "out" holds the tab, "in" the socket.
+  function side(x1, y1, x2, y2, kind, r) {
+    if (!kind) return `L${x2} ${y2}`;
+    const dx = Math.sign(x2 - x1), dy = Math.sign(y2 - y1), mx = (x1 + x2) / 2, my = (y1 + y2) / 2, half = r * 0.75;
+    return `L${mx - dx * half} ${my - dy * half}A${r} ${r} 0 1 ${kind === "out" ? 1 : 0} ${mx + dx * half} ${my + dy * half}L${x2} ${y2}`;
   }
 
-  // Double-click a word in a code pane to mark every whole-word copy of it in that pane.
-  document.addEventListener("dblclick", (event) => {
-    const body = event.target.closest && event.target.closest(".code-body");
-    if (!body) return;
-    const word = String(getSelection()).trim();
-    document.querySelectorAll("mark.same").forEach((mark) => { const parent = mark.parentNode; mark.replaceWith(...mark.childNodes); parent.normalize(); });
-    if (!/^[A-Za-z_$][\w$]*$/.test(word)) return;
-    const same = new RegExp(`((?<![\\w$])${word.replace(/\$/g, "\\$&")}(?![\\w$]))`);
+  function drawBoard() {
+    const board = document.getElementById("board"), WIDTH = narrow.matches ? board.clientWidth || innerWidth - 32 : 420;
+    const rowHeight = narrow.matches ? 54 : 104, r = narrow.matches ? 5 : 10;
+    const rows = run.chapters.map((_, chapter) => STEPS.map((step, i) => ({ step, i })).filter(({ step }) => step.chapter === chapter));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const height = rowHeight * rows.length;
+    svg.setAttribute("viewBox", `0 0 ${WIDTH} ${height}`);
+    svg.setAttribute("aria-hidden", "true");
+    const places = [];
+    rows.forEach((row, y) => row.forEach(({ i }, order) => {
+      const w = WIDTH / row.length, column = y % 2 ? row.length - 1 - order : order;
+      places[i] = { x: column * w, y: y * rowHeight, w, row: y, toRight: y % 2 === 0 };
+    }));
+    // Pieces in neighbouring rows differ in width, so a downward tab sits under the narrower one.
+    const middle = (a, b) => { const left = Math.max(a.x, b.x), right = Math.min(a.x + a.w, b.x + b.w); return (left + right) / 2; };
+    pieces = places.map((p, i) => {
+      const before = places[i - 1], after = places[i + 1], x2 = p.x + p.w, y2 = p.y + rowHeight;
+      const joins = { top: null, right: null, bottom: null, left: null };
+      if (before) joins[before.row !== p.row ? "top" : p.toRight ? "left" : "right"] = "in";
+      if (after) joins[after.row !== p.row ? "bottom" : p.toRight ? "right" : "left"] = "out";
+      const flat = (x1, xEnd, y, kind, other) => {
+        if (!kind) return `L${xEnd} ${y}`;
+        const m = middle(p, other), reach = 2 * r, d = Math.sign(xEnd - x1);
+        return `L${m - d * reach} ${y}` + side(m - d * reach, y, m + d * reach, y, kind, r) + `L${xEnd} ${y}`;
+      };
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", `M${p.x} ${p.y}` + flat(p.x, x2, p.y, joins.top, before) + side(x2, p.y, x2, y2, joins.right, r)
+        + flat(x2, p.x, y2, joins.bottom, after) + side(p.x, y2, p.x, p.y, joins.left, r) + "Z");
+      path.setAttribute("class", "piece");
+      svg.append(path);
+      return path;
+    });
+    spots = places.map((p, i) => el("button", { type: "button", class: "spot", "aria-label": `Step ${i + 1}: ${STEPS[i].label}`,
+      style: `left:${p.x / WIDTH * 100}%;top:${p.row / rows.length * 100}%;width:${p.w / WIDTH * 100}%;height:${100 / rows.length}%`,
+      onclick: () => moment === null ? sections[i].scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }) : showMoment(STEPS[i].anchor) },
+      el("b", {}, String(i + 1)), el("span", {}, STEPS[i].label)));
+    board.replaceChildren(svg, ...spots);
+    current = -1;
+    follow();
+  }
+
+  // ---- the steps ------------------------------------------------------------------------------
+  const lineHtml = (path, line) => DATA.sources[path][line - 1] || " ";
+  const fileName = (path) => { const cut = path.lastIndexOf("/") + 1; return el("span", {}, el("span", {}, path.slice(0, cut)), el("b", {}, path.slice(cut))); };
+
+  // Lines of one file, without the indent they share. `names` are the popups, `after` adds to a line's end.
+  function codeLines(path, from, to, key, names, after = () => null) {
     const texts = [];
-    for (const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT); walker.nextNode();) texts.push(walker.currentNode);
-    for (const node of texts) {
-      const parts = node.data.split(same);
-      if (parts.length > 1) node.replaceWith(...parts.map((part, i) => i % 2 ? el("mark", { class: "same" }, part) : part));
+    for (let n = from; n <= to; n++) texts.push(el("span", { class: "t", html: lineHtml(path, n) }));
+    const indents = texts.map((line) => line.textContent.match(/^ */)[0].length);
+    const indent = Math.min(...indents.filter((_, i) => texts[i].textContent.trim()));
+    return texts.map((line, i) => {
+      const hang = Math.max(0, indents[i] - indent) + 2;
+      names.filter(([at]) => at === from + i).forEach((name) => markName(line, name));
+      dropIndent(line, indent);
+      line.append(...[after(from + i)].filter(Boolean));
+      line.style.cssText = `padding-left:${hang}ch;text-indent:-${hang}ch`;
+      return el("div", { class: from + i === key ? "ln key" : "ln" }, el("span", { class: "no" }, String(from + i)), line);
+    });
+  }
+
+  function codeBlock(step, isCurrent, waiting = null) {
+    const lines = codeLines(step.path, step.from, step.to, waiting ? waiting.line : step.key, storyNames(step));
+    if (waiting && (waiting.line < step.from || waiting.line > step.to)) lines.push(
+      el("div", { class: "ln gap" }, el("span", { class: "no" }, "…"), el("span", { class: "t" })),
+      el("div", { class: "ln key" }, el("span", { class: "no" }, String(waiting.line)), el("span", { class: "t", html: lineHtml(step.path, waiting.line).trimStart() })));
+    return el("div", { class: isCurrent ? "code current" : "code" },
+      el("div", { class: "file" }, fileName(step.path), isCurrent ? el("button", { type: "button", onclick: () => openStepper(step) }, "Step through this") : null),
+      el("div", { class: "lines" }, lines));
+  }
+
+  // ---- the recorded values --------------------------------------------------------------------
+  // The build packs each moment of a run as [frame, line, kind, count, name, value, name, value, ...].
+  const recordings = new Map();
+  function eventsOf(which) {
+    if (recordings.has(which)) return recordings.get(which);
+    const events = [], packed = which.steps;
+    for (let i = 0; i < packed.length;) {
+      const { start, end: last } = which.frames[packed[i]]; // a web recording can name the line after a short callback
+      const event = { index: events.length, frame: packed[i], line: Math.min(Math.max(packed[i + 1], start), last), kind: DATA.kinds[packed[i + 2]], changed: {} };
+      const end = i + 4 + 2 * packed[i + 3];
+      for (i += 4; i < end; i += 2) event.changed[DATA.texts[packed[i]]] = packed[i + 1] === -1 ? null : DATA.texts[packed[i + 1]];
+      events.push(event);
+    }
+    recordings.set(which, events);
+    return events;
+  }
+
+  const ownEvents = (frame) => eventsOf(run).filter((event) => event.frame === frame);
+
+  // A frame's variables once the moment `index` is reached.
+  function stateAt(own, index) {
+    const state = new Map();
+    for (const event of own) {
+      if (event.index > index) break;
+      for (const [name, value] of Object.entries(event.changed)) value === null ? state.delete(name) : state.set(name, value);
+    }
+    return state;
+  }
+
+  // One field of a recorded object: ("EnvService(partner_dataset='SCALE')", "partner_dataset") -> "'SCALE'".
+  function fieldOf(text, field) {
+    if (!text) return undefined;
+    const open = text.search(/[({]/);
+    if (open < 0 || !/^(<ref \*\d+> )?[\w.]* ?$/.test(text.slice(0, open))) return undefined;
+    let depth = 0, quote = "", from = open + 1;
+    for (let i = open; i < text.length; i++) {
+      const c = text[i];
+      if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
+      if ("'\"`".includes(c)) { quote = c; continue; }
+      if ("([{".includes(c)) depth++;
+      if (")]}".includes(c)) depth--;
+      if ((c === "," && depth === 1) || depth === 0) {
+        const entry = text.slice(from, i), found = entry.match(/^\s*'?([\w$]+)'?(?:=|: )/);
+        if (found && found[1] === field) return entry.slice(found[0].length).trim().replace(new RegExp(`\n {${entry.match(/^\n( *)/)?.[1].length || 0}}`, "g"), "\n");
+        from = i + 1;
+        if (depth === 0) return undefined;
+      }
+    }
+    return undefined;
+  }
+
+  // A web callback also reads names of the function around it. Which drawing of the page it came
+  // from is not recorded, so such a name has a value only when every earlier call agrees on it.
+  function outerValue(path, home, name, index) {
+    if (run.exact === false) return undefined;
+    const values = new Set();
+    run.frames.forEach((frame, n) => {
+      if (frame.path !== path || frame.start !== home[0] || frame.end !== home[1]) return;
+      const own = ownEvents(n);
+      if (own[0].index < index) { const value = stateAt(own, index).get(name); if (value !== undefined) values.add(value); }
+    });
+    const [value] = values;
+    return values.size === 1 && !/^\{\s*current: /.test(value) ? value : undefined; // a ref changes later without a trace
+  }
+
+  const inside = (a, b) => a[0] >= b[0] && a[1] <= b[1] && (a[0] !== b[0] || a[1] !== b[1]);
+
+  // The value of one name at one moment, seen from a call's own code; undefined when not known.
+  function valueOf(name, state, frame, index) {
+    const [, , , text, base, , , ...home] = name, here = [frame.start, frame.end];
+    if (inside(home, here)) return undefined; // belongs to a function written inside this one
+    const look = (word) => state.get(word) ?? (inside(here, home) ? outerValue(frame.path, home, word, index) : undefined);
+    return look(text) ?? (base ? fieldOf(look(base), text.split(".").pop()) : undefined);
+  }
+
+  // The names in a story step's code that have a recorded value: [line, start, end, name, value, note].
+  // A name reads its value as its statement starts; a name being assigned reads it once the
+  // statement has run. A statement that never ran gives nothing.
+  function storyNames(step) {
+    const { statements, names } = DATA.facts[step.path];
+    const at = eventsOf(run)[step.anchor].frame, frame = run.frames[at], own = ownEvents(at);
+    const ended = own.find((event) => event.index > step.anchor && event.kind === "return");
+    const within = (event, [first, last]) => first <= event.line && event.line <= last;
+    const returned = new Map();
+    for (const [name, value] of step.results) {
+      const short = DATA.texts[name].split("()")[0];
+      returned.set(short, [...(returned.get(short) || []), DATA.texts[value]]);
+    }
+
+    // A Python recording sees a change deep inside an object only when the function returns, so
+    // the line that made it is unknown. Those names show both values.
+    const inPlace = new Map();
+    if (!run.exact && ended) {
+      const earlier = stateAt(own, ended.index - 1);
+      const lastSet = new Set(statements.filter((s) => within(ended, s)).flatMap((s) => s[4]));
+      for (const [name, value] of Object.entries(ended.changed)) {
+        if (value && !name.startsWith("(") && earlier.has(name) && earlier.get(name) !== value && !lastSet.has(name)) inPlace.set(name, `When it was set:\n${earlier.get(name)}\n\nWhen the function ended:\n${value}`);
+      }
+    }
+
+    const moments = new Map();
+    function momentsOf(index) {
+      if (moments.has(index)) return moments.get(index);
+      const statement = statements[index], loop = statement && statement[2];
+      const visit = statement && own.find((event) => event.index >= step.anchor && ["line", "call"].includes(event.kind) && within(event, statement));
+      let found = null;
+      if (visit) {
+        const later = own.find((event) => event.index > visit.index && !within(event, statement));
+        found = { first: statement[0], before: stateAt(own, visit.index), after: stateAt(own, (later || ended || visit).index), index: visit.index, skipped: loop && !(later && within(later, loop)) };
+      }
+      moments.set(index, found);
+      return found;
+    }
+
+    const found = [];
+    for (const name of names) {
+      const [line, start, end, text, , flags, index] = name;
+      const moment = line >= step.from && line <= step.to && momentsOf(index);
+      if (!moment) continue;
+      const stored = flags & 1, called = flags & 2, short = text.split(".").pop();
+      if (stored && moment.skipped) continue;
+      let label = text, value = valueOf(name, stored ? moment.after : moment.before, frame, moment.index), note = "";
+      if (moment.before.has(text) && moment.before.get(text) !== moment.after.get(text)) note = stored ? `after line ${moment.first} ran` : `before line ${moment.first} runs`;
+      if (inPlace.has(text)) { value = inPlace.get(text); note = "changed inside this function"; }
+      if (called || (value === undefined && returned.has(short))) {
+        const results = returned.get(short) || [];
+        label = `${short}()`;
+        value = results.length ? results.join("\n\n") : undefined;
+        note = results.length > 1 ? `returned, ${results.length} calls` : "returned";
+      }
+      if (value !== undefined) found.push([line, start, end, label, value, note]);
+    }
+    if (ended) for (const statement of statements) {
+      const gave = ended.changed["(return value)"];
+      if (statement[3] >= 0 && gave && statement[0] >= step.from && statement[0] <= step.to && within(ended, statement)) found.push([statement[0], statement[3], statement[3] + 6, "return", gave, "what the function gave back"]);
+    }
+    return found;
+  }
+
+  // ---- the popup on a name in the code -------------------------------------------------------
+  // Wraps one name in the highlighted line; a name can cross several coloured pieces.
+  const recorded = new WeakMap();
+  function markName(line, name) {
+    const [, start, end] = name;
+    const texts = [];
+    for (const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT); walker.nextNode();) texts.push(walker.currentNode);
+    let at = 0;
+    for (const text of texts) {
+      const from = Math.max(start - at, 0), to = Math.min(end - at, text.data.length);
+      at += text.data.length;
+      if (from >= to) continue;
+      text.splitText(to);
+      const ref = el("span", { class: "name-ref", role: "button", tabindex: "0" });
+      const word = text.splitText(from);
+      word.replaceWith(ref);
+      ref.append(word);
+      recorded.set(ref, name);
+    }
+  }
+
+  const pop = document.getElementById("pop");
+  const touch = matchMedia("(max-width: 899px), (hover: none)");
+  let shown = null, pinned = false, timer = 0;
+
+  function showName(ref) {
+    if (shown) shown.classList.remove("on");
+    shown = ref;
+    ref.classList.add("on");
+    const [, , , label, value, note] = recorded.get(ref);
+    pop.querySelector("b").textContent = label;
+    pop.querySelector("header span").textContent = note;
+    pop.querySelector("pre").textContent = value;
+    pop.style.maxHeight = "";
+    pop.hidden = false;
+    pop.querySelector("pre").scrollTop = 0; // has no effect while the popup is hidden
+    if (touch.matches) {
+      const others = [...ref.closest(".ln").querySelectorAll(".name-ref")];
+      pop.querySelector("nav").replaceChildren(...others.map((other) => el("button", { type: "button", "aria-pressed": String(other === ref), onclick: () => showName(other) }, recorded.get(other)[3])));
+      const hidden = ref.getBoundingClientRect().bottom - pop.getBoundingClientRect().top + 24;
+      document.documentElement.style.scrollSnapType = "none"; // else the page snaps back under the sheet
+      if (hidden > 0) (ref.closest(".stepper .lines") || window).scrollBy({ top: hidden });
+      return;
+    }
+    const spot = ref.getBoundingClientRect();
+    const room = innerHeight - spot.bottom - 14;
+    const below = room >= 200 || pop.offsetHeight <= room; // shrinks to stay off the code above
+    if (below) pop.style.maxHeight = `${room}px`;
+    const box = pop.getBoundingClientRect();
+    pop.style.left = `${Math.max(16, Math.min(spot.left, innerWidth - box.width - 16))}px`;
+    pop.style.top = `${below ? spot.bottom + 6 : Math.max(8, spot.top - box.height - 6)}px`;
+  }
+
+  function hideName() {
+    clearTimeout(timer);
+    pop.hidden = true;
+    document.documentElement.style.scrollSnapType = "";
+    pinned = false;
+    if (shown) shown.classList.remove("on");
+    shown = null;
+  }
+
+  // The name under the pointer; on touch, the nearest name on the tapped line.
+  function nameAt(event) {
+    const ref = event.target.closest(".name-ref");
+    if (ref || !touch.matches) return ref;
+    const line = event.target.closest(".ln");
+    const gap = (other) => Math.min(...[...other.getClientRects()].map((r) => Math.hypot(
+      Math.max(r.left - event.clientX, 0, event.clientX - r.right), Math.max(r.top - event.clientY, 0, event.clientY - r.bottom))));
+    return line && [...line.querySelectorAll(".name-ref")].sort((a, b) => gap(a) - gap(b))[0];
+  }
+
+  document.addEventListener("pointerover", (event) => {
+    if (event.pointerType !== "mouse" || touch.matches || pinned) return;
+    const ref = event.target.closest(".name-ref");
+    clearTimeout(timer);
+    if (ref && ref !== shown) timer = setTimeout(() => showName(ref), 120);
+    else if (!ref && shown && !pop.contains(event.target)) timer = setTimeout(hideName, 250);
+  });
+  document.addEventListener("click", (event) => {
+    if (event.composedPath().includes(pop) || String(getSelection())) return; // a tapped name button is already replaced here
+    const ref = nameAt(event);
+    if (!ref) return hideName();
+    clearTimeout(timer);
+    showName(ref);
+    pinned = true;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && shown) {
+      const back = shown;
+      hideName();
+      back.focus({ preventScroll: true });
+    }
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches(".name-ref")) {
+      event.preventDefault();
+      showName(event.target);
+      pinned = true;
+      pop.querySelector("pre").focus({ preventScroll: true });
     }
   });
+  document.addEventListener("scroll", (event) => { if (!touch.matches && shown && !pop.contains(event.target)) hideName(); }, { passive: true, capture: true });
+  pop.querySelector("header button").addEventListener("click", hideName);
 
-  // ---- values -----------------------------------------------------------------------------------
-  // Copies a question naming exactly where this value lives, to paste into a Claude Code session in
-  // the project: texts.json holds every value in full, so the answer is read, not re-run. Where
-  // the clipboard is blocked, the question shows selected instead.
-  function askButton(name, text, place) {
-    const question = [
-      `Codewalk page, ${place}.`,
-      `Variable \`${name}\` is texts[${DATA.texts.indexOf(text)}] in ${DATA.texts_path} (the full value; the page may show only its start).`,
-      "Question: ",
-    ].join("\n");
-    const button = el("button", { type: "button", class: "quiet ask", title: "Copy a question about this value, to paste into Claude Code", onclick: async (event) => {
-      event.preventDefault(); event.stopPropagation();
-      try {
-        await navigator.clipboard.writeText(question);
-        button.textContent = "copied";
-      } catch {
-        const box = el("textarea", { class: "ask-text", readonly: "", rows: 4 }, question);
-        button.replaceWith(box);
-        box.select();
-        return;
-      }
-      setTimeout(() => { button.textContent = "ask"; }, 1500);
-    } }, "ask");
-    return button;
+  function dropIndent(line, left) {
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    while (left > 0 && walker.nextNode()) {
+      const cut = Math.min(left, walker.currentNode.data.length);
+      walker.currentNode.deleteData(0, cut);
+      left -= cut;
+    }
   }
 
-  const isLong = (text) => text.includes("\n") || text.length > 44;
-  // A multi-line value shows folded onto one line; tapping opens it whole, in place.
-  const folded = (text) => text.replace(/\n\s*/g, " ").replace(/\(\s/g, "(").replace(/,\s\)/g, ")").replace(/\[\s/g, "[");
+  const depthOf = (step) => step.callers.length;
+  const deep = (depth, ...kids) => el("div", { class: "deep", style: `--depth:${depth}` }, ...kids);
 
-  function valueRow(name, text, place, title) {
-    if (!isLong(text)) return el("div", { class: "row" }, el("span", { class: "name" }, name), el("span", { class: "val", title }, text));
-    const ask = askButton(name, text, place); ask.hidden = true;
-    const row = el("div", { class: "row" }, el("span", { class: "name" }, name));
-    const value = el("button", { type: "button", class: "val", "aria-expanded": "false", title: title || "Show the full value", onclick: () => {
-      const open = value.getAttribute("aria-expanded") !== "true";
-      value.setAttribute("aria-expanded", String(open));
-      value.textContent = open ? text : folded(text);
-      row.classList.toggle("open", open);
-      ask.hidden = !open;
-    } }, folded(text));
-    row.append(value, ask);
+  // One line of earlier code. A tap opens that step's code in place.
+  function oldRow(step, number, waiting) {
+    const source = el("span", { html: lineHtml(step.path, waiting ? waiting.line : step.key) }).textContent.trim();
+    let block = null;
+    const row = el("button", { type: "button", class: waiting ? "old open" : "old", "aria-expanded": "false", onclick: () => {
+      block = block ? (block.remove(), null) : codeBlock(step, false, waiting);
+      if (block) row.after(block);
+      row.setAttribute("aria-expanded", String(block !== null));
+    } }, el("span", { class: "n" }, String(number)), el("span", { class: "src" }, source),
+      el("span", { class: "gave" }, waiting ? `waits on line ${waiting.line}` : "→ " + step.gave));
     return row;
   }
 
-  // ---- the story --------------------------------------------------------------------------------
-  const feed = document.getElementById("feed");
-  const segs = document.getElementById("segs");
-  let wi = 0;           // the workflow shown
-  let screens = [];     // [{title, kind: 'start' | 'chapter' | 'end', track, slides}]
-  let at = { chapter: 0, step: 0 };
-
-  const label = (c, s) => `${c + 1}.${s + 1}`;
-
-  // Every value the walkthrough marked as what came in or went out, with the step it is from.
-  function flow(w, field) {
+  // Every earlier step, oldest first: its key line and what that gave, so a name can be followed
+  // down into the current code. A caller that still waits also shows the line it waits on.
+  function codeSoFar(index) {
+    if (index === 0) return null;
+    const RECENT = narrow.matches ? 1 : 3;
+    const folded = [];
+    const callers = STEPS[index].callers.filter((caller) => caller.step < index);
     const rows = [];
-    w.chapters.forEach((chapter, c) => chapter.steps.forEach((step, s) => {
-      for (const name of step[field]) {
-        const pair = step.values.find(([n]) => DATA.texts[n] === name);
-        if (pair) rows.push(valueRow(name, DATA.texts[pair[1]], `workflow \`${w.key}\` ("${w.title}"), walkthrough step ${label(c, s)} "${step.title}"`, `from step ${label(c, s)}: ${step.title}`));
+    let waitRow = null; // held back until the code it waits for, so finished calls stay above it
+    for (let i = 0; i <= index; i++) {
+      const waiting = callers.find((caller) => caller.step === i);
+      if (waitRow && (waiting || i === index)) { rows.push(waitRow); waitRow = null; }
+      if (i === index) break;
+      const place = (number, wait) => deep(depthOf(STEPS[i]), oldRow(STEPS[i], number, wait));
+      if (waiting && waiting.line === STEPS[i].key) { rows.push(place(i + 1, waiting)); continue; }
+      const result = place(i + 1, null);
+      rows.push(result);
+      if (waiting) waitRow = place("", waiting); else folded.push(result);
+    }
+    folded.splice(-RECENT);
+    const trail = el("div", { class: "trail", role: "group", "aria-label": "The code so far" }, rows);
+    if (folded.length) {
+      folded.forEach((row) => { row.hidden = true; });
+      trail.prepend(el("button", { type: "button", class: "more", onclick: (event) => { folded.forEach((row) => { row.hidden = false; }); event.currentTarget.remove(); } },
+        folded.length === 1 ? "Show 1 finished step" : `Show ${folded.length} finished steps`));
+    }
+    return trail;
+  }
+
+  // ---- the move that led here: into a call, back out of one, or both ---------------------------
+  const ARROWS = { into: "M4 3v7a3 3 0 0 0 3 3h8M11 9l4 4-4 4", out: "M15 15V8a3 3 0 0 0-3-3H4M8 1 4 5l4 4", start: "M4 9h10M10 5l4 4-4 4" };
+  function moveLine(arrow, ...words) {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 18 18");
+    icon.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", ARROWS[arrow]);
+    icon.append(path);
+    return el("p", {}, icon, el("span", {}, ...words));
+  }
+  const title = (name) => name.endsWith(" callback") || name === "callback" ? name : name + "()";
+  const call = (name) => el("code", {}, title(name));
+
+  function moveTo(step, index) {
+    const { done, back, into } = step;
+    if (index === 0 || (!done && !into)) return null;
+    const lines = [];
+    if (done && back) {
+      const shown = back.step !== null && back.step < index ? ` (step ${back.step + 1})` : "";
+      lines.push(moveLine("out", el("b", {}, "Back out. "), call(done.name), " is done", done.gave ? [" and gave ", el("code", {}, done.gave)] : "", ". Now in ", call(back.name), shown, "."));
+    }
+    const signature = into && title(step.name).replace("()", `(${into.args.slice(0, 2).map(([name, value]) => `${name}: ${value}`).join(", ")}${into.args.length > 2 ? ", …" : ""})`);
+    if (into && into.start && !into.through.length) lines.push(moveLine("start", el("b", {}, "New start. "), "Every function above is done. ", el("code", {}, signature), " now runs on its own."));
+    else if (into && into.start) lines.push(moveLine("start", el("b", {}, "New start. "), "Every function above is done. ", call(into.through[0].name), " now runs on its own."));
+    if (into && !(into.start && !into.through.length)) {
+      const between = into.start ? into.through.slice(1) : into.through;
+      const hidden = between.length ? el("span", { class: "hop" }, " On the way: ", between.flatMap(({ name, step: at }, i) => [i ? ", " : "", call(name), at === null ? "" : ` (step ${at + 1})`]), ".") : "";
+      lines.push(moveLine("into", el("b", {}, "Go into "), el("code", {}, signature), ".", hidden));
+    }
+    return el("div", { class: "move" }, lines);
+  }
+
+  const stepSection = (step, i) => el("section", { class: "step", id: `step-${i + 1}` },
+    el("div", {}, codeSoFar(i),
+      el("div", { class: "deep here", style: `--depth:${depthOf(step)}` },
+        moveTo(step, i),
+        el("p", { class: "eyebrow" }, `${run.chapters[step.chapter]}, step ${i + 1} of ${STEPS.length}`),
+        el("h2", {}, step.title),
+        el("p", { class: "gist" }, prose(step.gist)),
+        codeBlock(step, true),
+        el("p", { class: "gives" }, el("span", {}, "This gives → "), el("b", {}, step.gave)))),
+    el("details", {}, el("summary", {}, "Where, what and why"),
+      [["Where", "where"], ["What", "what"], ["Why", "why"], ["In this run", "run"]].filter(([, key]) => step[key]).flatMap(([name, key]) => [el("h3", {}, name), points(step[key])])),
+    i === STEPS.length - 1 && nextRun() ? el("button", { type: "button", class: "next-run", onclick: () => openRun(nextRun()) }, `Next run: ${nextRun().title}`) : null);
+
+  // ---- the runs --------------------------------------------------------------------------------
+  const pick = document.getElementById("pick"), steps = document.getElementById("steps"), stepper = document.getElementById("stepper");
+  const nextRun = () => DATA.runs[DATA.runs.indexOf(run) + 1];
+
+  const cover = () => el("section", { class: "cover" },
+    el("h1", {}, run.title),
+    el("p", {}, prose(run.summary)),
+    el("details", {}, el("summary", {}, "How this run was recorded"), el("ul", {},
+      el("li", {}, `It is one real run of commit ${DATA.commit}, started by a ${run.entry.kind}. It ${run.exit.ok ? "passed" : "failed"}.`),
+      run.fakes.map((fake) => el("li", {}, prose(fake))),
+      run.exact ? null : el("li", {}, "When code changes a list or an object in place, the recording shows the new value only after the function returns."))),
+    el("p", { class: "tip" }, "Underlined names have a recorded value. Point at one, or tap it."));
+
+  function openRun(next, keepsHash = false) {
+    hideName();
+    moment = null;
+    run = next;
+    STEPS = run.story;
+    const number = DATA.runs.indexOf(run);
+    pick.value = String(number);
+    sections = STEPS.map(stepSection);
+    steps.replaceChildren(cover(), ...sections);
+    document.body.classList.remove("stepping");
+    steps.hidden = false;
+    stepper.hidden = true;
+    drawBoard();
+    scrollTo({ top: 0, behavior: "instant" });
+    if (!keepsHash) location.hash = `run-${number + 1}`;
+  }
+
+  const runInHash = () => DATA.runs[Number((location.hash.match(/^#run-(\d+)$/) || [])[1]) - 1];
+  pick.append(...DATA.runs.map((item, i) => el("option", { value: String(i) }, `Run ${i + 1} of ${DATA.runs.length}: ${item.title}`)));
+  pick.addEventListener("change", () => openRun(DATA.runs[Number(pick.value)]));
+  addEventListener("hashchange", () => { if (runInHash() && runInHash() !== run) openRun(runInHash(), true); });
+
+  // ---- the stepper: the same code, one line at a time ------------------------------------------
+  // It takes the place of the story. The puzzle stays beside it and follows the moment on screen.
+  let moment = null; // index of the recorded moment on screen, or null while the story shows
+  const hasEnded = (event) => event.kind === "return" || event.kind === "unwind";
+
+  function stackOf(frame) {
+    const stack = [];
+    for (let f = frame; f !== -1; f = run.frames[f].parent) stack.unshift(f);
+    return stack;
+  }
+
+  // Where each button goes, as a moment; undefined at either end of the run.
+  function moves(index) {
+    const events = eventsOf(run), here = events[index], callers = new Set(stackOf(here.frame).slice(0, -1));
+    const isHere = (event) => event.frame === here.frame, isCaller = (event) => callers.has(event.frame);
+    const after = events.slice(index + 1), following = events[index + 1];
+    const ended = hasEnded(here);
+    const out = ended ? after.find(isCaller) : after.find((event) => (isHere(event) && hasEnded(event)) || isCaller(event));
+    return {
+      back: events.slice(0, index).findLast((event) => isHere(event) || isCaller(event)) || events[index - 1],
+      over: (ended ? after.find(isCaller) : after.find((event) => isHere(event) || isCaller(event))) || following,
+      into: following && !isHere(following) && !isCaller(following) ? following : undefined,
+      out,
+    };
+  }
+
+  const brief = (text) => { const flat = text.replace(/\s+/g, " "); return flat.length <= 40 ? flat : null; };
+
+  function saying(here) {
+    const gave = here.changed["(return value)"];
+    return {
+      call: [el("b", {}, "Just called. "), `Starts at line ${here.line}.`],
+      line: [el("b", {}, "Next to run: "), `line ${here.line}.`],
+      await: [el("b", {}, "Waiting "), `at line ${here.line}.`],
+      yield: [el("b", {}, "Handed out a value "), `at line ${here.line}.`],
+      resume: [el("b", {}, "Carrying on "), `at line ${here.line}.`],
+      return: [el("b", {}, "Done. "), gave && gave !== "undefined" && gave !== "None" ? ["It gave back ", brief(gave) ? el("code", {}, brief(gave)) : "the value under ", brief(gave) ? "." : [el("code", {}, "return"), "."]] : "It gave back nothing."],
+      raise: [el("b", {}, "An error was raised "), `at line ${here.line}.`],
+      unwind: [el("b", {}, "Left because of an error "), `at line ${here.line}.`],
+    }[here.kind];
+  }
+
+  function showMoment(index) {
+    hideName();
+    moment = index;
+    const events = eventsOf(run), here = events[index], frame = run.frames[here.frame], own = ownEvents(here.frame);
+    const state = stateAt(own, index), stack = stackOf(here.frame), to = moves(index);
+    const facts = DATA.facts[frame.path];
+
+    const names = facts.names.filter(([line, , , , , flags]) => line >= frame.start && line <= frame.end && !(flags & 2))
+      .map((name) => [...name.slice(0, 4), valueOf(name, state, frame, index), "at this moment"]).filter((name) => name[4] !== undefined);
+    const gave = here.changed["(return value)"];
+    const ending = here.kind === "return" && facts.statements.find((s) => s[3] >= 0 && s[0] <= here.line && here.line <= s[1]);
+    if (gave && ending) names.push([ending[0], ending[3], ending[3] + 6, "return", gave, "what the function gave back"]);
+
+    // What each line that already ran has set, at the end of that line.
+    const set = new Map();
+    let ran = null;
+    for (const event of own) {
+      if (event.index > index) break;
+      if (ran !== null) for (const [name, value] of Object.entries(event.changed)) {
+        if (value !== null && !name.startsWith("(") && brief(value)) set.set(ran, { ...set.get(ran), [name]: brief(value) });
       }
-    }));
-    return rows;
+      ran = event.line;
+    }
+    const after = (line) => set.has(line) ? el("span", { class: "set" }, Object.entries(set.get(line)).map(([name, value]) => `${name} = ${value}`).join(", ")) : null;
+
+    const waits = stack.slice(0, -1).map((f, depth) => {
+      const line = run.frames[stack[depth + 1]].waits;
+      return deep(depth, el("div", { class: "wait" }, el("span", { html: lineHtml(run.frames[f].path, line).trimStart() }), el("span", {}, `${title(run.frames[f].name)} waits on line ${line}`)));
+    });
+    const shownWaits = waits.slice(narrow.matches ? -1 : -3), hidden = waits.length - shownWaits.length;
+    const key = (text, target, title, kind = "") => el("button", { type: "button", class: kind, title, ...(target ? {} : { disabled: "" }), onclick: () => showMoment(target.index) }, text);
+    const had = stepper.contains(document.activeElement) && document.activeElement.className;
+    const nextName = to.into && run.frames[to.into.frame].name;
+
+    stepper.replaceChildren(
+      el("header", {}, el("h2", {}, title(frame.name)), el("button", { type: "button", class: "quit", onclick: closeStepper }, "Back to the story")),
+      el("div", { class: "keys" },
+        key("Back", to.back, "Left arrow", "prev"),
+        key("Next line", to.over, "Right arrow", "main"),
+        key("Go out", to.out, "Up arrow", "out"),
+        key("Next story step", events[Math.min(...STEPS.map((step) => step.anchor).filter((anchor) => anchor > index))], "N", "jump"),
+        key(nextName ? `Go into ${title(nextName)}` : "Go in", to.into, "Down arrow", "into")),
+      el("p", { class: "say", "aria-live": "polite" }, saying(here)),
+      waits.length ? el("div", { class: "trail" }, hidden ? el("p", { class: "tip" }, `${hidden} more ${hidden === 1 ? "call waits" : "calls wait"} above`) : null, shownWaits) : "",
+      deep(stack.length - 1, el("div", { class: "code current" }, el("div", { class: "file" }, fileName(frame.path), el("span", {}, `moment ${index + 1} of ${events.length}`)),
+        el("div", { class: "lines", tabindex: "0", role: "group", "aria-label": "Code" }, codeLines(frame.path, frame.start, frame.end, here.line, names, after)))));
+    const lines = stepper.querySelector(".lines"), now = lines.querySelector(".key");
+    if (now) lines.scrollTop = now.offsetTop - lines.clientHeight / 2;
+    const focus = had && stepper.querySelector(`.keys .${had}:not(:disabled)`);
+    (focus || stepper).focus({ preventScroll: true });
+    follow();
   }
 
-  function otherWorkflows() {
-    return WORKFLOWS.map((w, index) => index === wi ? null :
-      el("button", { type: "button", class: "switch", onclick: () => render(index) }, `Workflow ${index + 1}: ${w.title} →`));
+  function openStepper(step) {
+    document.body.classList.add("stepping");
+    steps.hidden = true;
+    stepper.hidden = false;
+    scrollTo({ top: 0, behavior: "instant" });
+    showMoment(step.anchor);
   }
 
-  function startScreen(w) {
-    const run = debugRun(w);
-    const stepCount = w.chapters.reduce((n, c) => n + c.steps.length, 0);
-    const cameIn = flow(w, "came_in");
-    return el("section", { class: "slide edge" }, el("div", { class: "inner" },
-      el("span", { class: "tag" }, `Workflow ${wi + 1} of ${WORKFLOWS.length} · one recorded ${w.entry.kind} run`),
-      el("h1", {}, w.title),
-      w.summary ? el("p", { class: "big" }, prose(w.summary)) : null,
-      el("span", { class: "pill " + (w.exit.ok ? "ok" : "bad") }, (w.exit.ok ? "Passed" : "Failed") + " · " + w.exit.detail),
-      el("p", { class: "entry" }, w.entry.target),
-      cameIn.length ? el("div", { class: "flow" }, el("div", {}, el("h3", {}, "The input that started it"), el("div", { class: "rows" }, cameIn))) : null,
-      w.fakes.length ? el("div", { class: "real small muted" }, el("b", {}, "Faked"), w.fakes.flatMap(f => [...prose(f), " "])) : el("p", { class: "small muted" }, "Nothing was faked: every call ran for real."),
-      w.staged.length ? el("span", { class: "pill staged" }, `${w.staged.length} staged file(s), not applied`) : null,
-      w.truncated ? el("span", { class: "pill bad" }, "The recording stopped at --max-steps") : null,
-      el("p", { class: "hint" }, `${stepCount} steps in ${w.chapters.length} chapters, chosen from ${run.steps.length} recorded steps and ${run.frames.length} calls.`,
-        w.recorder_ms >= 100 ? ` The recorder added ${(w.recorder_ms / 1000).toFixed(1)} s to the run's own timings.` : "",
-        " Right or space for the next step, down for the next chapter."),
-      otherWorkflows()));
+  function closeStepper() {
+    hideName();
+    const reached = storyStepAt(moment);
+    moment = null;
+    document.body.classList.remove("stepping");
+    steps.hidden = false;
+    stepper.hidden = true;
+    drawBoard();
+    measureMap();
+    sections[reached].scrollIntoView({ behavior: "instant" });
+    sections[reached].querySelector(".file button").focus({ preventScroll: true });
+    follow();
   }
-
-  function stepScreen(w, c, s) {
-    const step = w.chapters[c].steps[s];
-    const place = `workflow \`${w.key}\` ("${w.title}"), walkthrough step ${label(c, s)} "${step.title}"`;
-    const context = el("div", { class: "context", hidden: "" },
-      el("p", {}, el("span", { class: "tag" }, "Where"), prose(step.where)),
-      el("p", {}, el("span", { class: "tag" }, "What"), prose(step.what)),
-      step.why ? el("p", {}, el("span", { class: "tag" }, "Why"), prose(step.why)) : null);
-    const lines = codeLines(step.path, step.from, step.to, {});
-    const toggle = el("button", { type: "button", class: "quiet ctx", "aria-pressed": "false", onclick: () => {
-      const show = toggle.getAttribute("aria-pressed") !== "true";
-      toggle.setAttribute("aria-pressed", String(show));
-      toggle.textContent = show ? "code" : "where · why";
-      lines.hidden = show; context.hidden = !show;
-    } }, "where · why");
-    const walk = step.anchor === null
-      ? el("button", { type: "button", class: "quiet", disabled: "", title: "These lines did not run in this recording" }, "did not run")
-      : el("button", { type: "button", class: "quiet walk", title: "Open the recording at this step and step through it", onclick: () => openDebugger(w, step.anchor) }, "step through this");
-    const values = step.values.map(([n, v]) => valueRow(DATA.texts[n], DATA.texts[v], place));
-    return el("section", { class: "slide", "data-step": label(c, s) }, el("div", { class: "inner" },
-      el("h2", {}, step.title),
-      el("p", { class: "gist" }, prose(step.gist)),
-      el("div", { class: "code" },
-        el("div", { class: "code-head" },
-          el("span", {}, `${step.path}:${step.from}–${step.to}`, w.staged.includes(step.path) ? " · staged, not applied" : ""),
-          el("span", { class: "tools" }, toggle, walk)),
-        lines, context),
-      el("div", { class: "rows", "aria-label": "Values in this run" }, values.length ? values
-        : el("p", { class: "note" }, step.anchor === null ? "These lines did not run in this recording." : "No variables here yet.")),
-      el("p", { class: "real" }, el("b", {}, "In this run"), prose(step.run))));
-  }
-
-  function endScreen(w) {
-    const cameIn = flow(w, "came_in"), wentOut = flow(w, "went_out");
-    return el("section", { class: "slide edge" }, el("div", { class: "inner" },
-      el("span", { class: "tag" }, w.exit.ok ? `The ${w.entry.kind} passed` : `The ${w.entry.kind} failed`),
-      el("h2", {}, w.title),
-      cameIn.length || wentOut.length ? el("div", { class: "flow" },
-        cameIn.length ? el("div", {}, el("h3", {}, "Came in"), el("div", { class: "rows" }, cameIn)) : null,
-        wentOut.length ? el("div", {}, el("h3", {}, "Went out"), el("div", { class: "rows" }, wentOut)) : null) : null,
-      el("p", { class: "muted small" }, w.exit.detail),
-      otherWorkflows(),
-      el("p", { class: "hint" }, "Press Home to go back to the start.")));
-  }
-
-  function render(index) {
-    wi = index;
-    const w = WORKFLOWS[wi];
-    screens = [{ title: w.title, kind: "start", slides: [startScreen(w)] }];
-    w.chapters.forEach((chapter, c) => screens.push({ title: chapter.title, kind: "chapter", slides: chapter.steps.map((_, s) => stepScreen(w, c, s)) }));
-    screens.push({ title: "What came in and went out", kind: "end", slides: [endScreen(w)] });
-    feed.replaceChildren(...screens.map(screen => {
-      screen.track = el("div", { class: "track" }, screen.slides);
-      return el("div", { class: "chapter" }, screen.track);
-    }));
-    document.title = w.title + " · Codewalk";
-    feed.scrollTop = 0;
-    at = { chapter: 0, step: 0 };
-    drawBar();
-    feed.focus();
-  }
-
-  function drawBar() {
-    const screen = screens[at.chapter];
-    segs.replaceChildren(...screen.slides.map((_, i) => el("button", { type: "button", class: i <= at.step ? "done" : null, "data-step": i,
-      "aria-label": `Step ${i + 1} of ${screen.slides.length}`, "aria-current": i === at.step ? "step" : null }, el("i"))));
-    document.getElementById("chapter-title").textContent = screen.title;
-    document.getElementById("chapter-count").textContent = screen.kind === "start" ? "start" : screen.kind === "end" ? "end" :
-      `chapter ${at.chapter} of ${screens.length - 2} · step ${at.step + 1} of ${screen.slides.length}`;
-  }
-
-  // Position is read back from the scroll offsets, so swipes, keys and taps all end up here.
-  function readPosition() {
-    const chapter = Math.max(0, Math.min(screens.length - 1, Math.round(feed.scrollTop / feed.clientHeight)));
-    const track = screens[chapter].track;
-    const step = Math.round(track.scrollLeft / track.clientWidth);
-    if (chapter === at.chapter && step === at.step) return;
-    at = { chapter, step };
-    drawBar();
-  }
-
-  const smooth = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
-  function goStep(step) { const track = screens[at.chapter].track; track.scrollTo({ left: step * track.clientWidth, behavior: smooth() }); }
-  // Entering a chapter opens it on its first step, or on its last when moving back into it.
-  function goChapter(chapter, step) {
-    if (chapter < 0 || chapter >= screens.length) return;
-    const track = screens[chapter].track;
-    track.scrollTo({ left: step * track.clientWidth, behavior: "auto" });
-    feed.scrollTo({ top: chapter * feed.clientHeight, behavior: smooth() });
-  }
-  function next() { if (at.step < screens[at.chapter].slides.length - 1) goStep(at.step + 1); else goChapter(at.chapter + 1, 0); }
-  function back() { if (at.step > 0) goStep(at.step - 1); else if (at.chapter > 0) goChapter(at.chapter - 1, screens[at.chapter - 1].slides.length - 1); }
-
-  feed.addEventListener("scroll", readPosition, true);
-  segs.addEventListener("click", (event) => { const b = event.target.closest("button[data-step]"); if (b) goStep(+b.dataset.step); });
-
-  let lastPointer = "mouse";
-  feed.addEventListener("pointerdown", (event) => { lastPointer = event.pointerType; });
-  // Story taps, touch only: right third goes on, left third goes back. Code, values, buttons and
-  // selected text are for reading, so a tap there never moves.
-  feed.addEventListener("click", (event) => {
-    if (lastPointer !== "touch" && lastPointer !== "pen") return;
-    if (event.target.closest(".code, .rows, button, a, code, textarea") || String(getSelection())) return;
-    const slide = event.target.closest(".slide");
-    if (!slide) return;
-    const box = slide.getBoundingClientRect();
-    const x = (event.clientX - box.left) / box.width;
-    if (x > 2 / 3) next(); else if (x < 1 / 3) back();
-  });
 
   document.addEventListener("keydown", (event) => {
-    if (dialog.open) return;
-    if (event.target.closest && event.target.closest("button, textarea") && (event.key === " " || event.key === "Enter")) return;
-    const actions = {
-      ArrowRight: () => { if (at.step < screens[at.chapter].slides.length - 1) goStep(at.step + 1); },
-      ArrowLeft: () => { if (at.step > 0) goStep(at.step - 1); },
-      ArrowDown: () => goChapter(at.chapter + 1, 0), ArrowUp: () => goChapter(at.chapter - 1, 0),
-      PageDown: () => goChapter(at.chapter + 1, 0), PageUp: () => goChapter(at.chapter - 1, 0),
-      " ": event.shiftKey ? back : next, j: next, k: back,
-      Home: () => goChapter(0, 0), End: () => goChapter(screens.length - 1, 0),
-    };
-    if (!actions[event.key]) return;
+    if (moment === null || event.defaultPrevented || pop.contains(event.target) || event.target === pick || event.metaKey || event.ctrlKey || event.altKey) return;
+    const wanted = { ArrowLeft: "prev", ArrowRight: "main", ArrowDown: "into", ArrowUp: "out", n: "jump", F10: "main", F11: event.shiftKey ? "out" : "into" }[event.key];
+    if (!wanted) return;
     event.preventDefault();
-    actions[event.key]();
+    stepper.querySelector(`.keys .${wanted}`).click();
   });
 
-  // ---- the debugger: every step of the recorded run, stepped like VS Code ----------------------
-  // The recorder kept one step per line, call, await, resume and return, packed as ints by the
-  // build. `debugRun` unpacks a workflow once; the step commands only search that array.
-  const ENDS = new Set(["return", "unwind"]);
-  const STEP_WORDS = { call: "called", line: "about to run this line", await: "suspended at an await", yield: "yielded a value", resume: "resumed", return: "returning", raise: "raised", unwind: "left by an exception" };
-  const runs = new Map();
-
-  function debugRun(w) {
-    if (runs.has(w.key)) return runs.get(w.key);
-    const steps = [];
-    const packed = w.steps;
-    for (let i = 0; i < packed.length;) {
-      const step = { frame: packed[i], line: packed[i + 1], kind: DATA.step_kinds[packed[i + 2]], changed: {} };
-      const count = packed[i + 3];
-      i += 4;
-      for (let k = 0; k < count; k++, i += 2) step.changed[DATA.texts[packed[i]]] = packed[i + 1] === -1 ? null : DATA.texts[packed[i + 1]];
-      steps.push(step);
-    }
-    const stops = new Map(); // a walkthrough step's stop -> its label and title
-    w.chapters.forEach((chapter, c) => chapter.steps.forEach((s, k) => { if (s.anchor !== null && !stops.has(s.anchor)) stops.set(s.anchor, `${label(c, k)} ${s.title}`); }));
-    const run = { steps, frames: w.frames, stops, breakpoints: new Set(w.breakpoints), ancestors: new Map() };
-    runs.set(w.key, run);
-    return run;
+  // The story step that a moment belongs to: the last one whose code had started by then.
+  function storyStepAt(index) {
+    let best = 0;
+    STEPS.forEach((step, i) => { if (step.anchor <= index && (step.anchor > STEPS[best].anchor || STEPS[best].anchor > index)) best = i; });
+    return best;
   }
 
-  function ancestorsOf(run, frame) {
-    if (!run.ancestors.has(frame)) {
-      const up = new Set();
-      for (let f = run.frames[frame].parent; f !== -1; f = run.frames[f].parent) up.add(f);
-      run.ancestors.set(frame, up);
-    }
-    return run.ancestors.get(frame);
+  // ---- fill the puzzle to where the reader is ------------------------------------------------
+  let current = -1;
+  function follow() {
+    const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+    const passed = sections.filter((section) => section.getBoundingClientRect().top < innerHeight * 0.55).length;
+    const now = moment !== null ? storyStepAt(moment) : atEnd ? STEPS.length - 1 : Math.max(0, passed - 1);
+    if (now === current) return;
+    current = now;
+    [...pieces, ...spots].forEach((node, n) => {
+      const i = n % STEPS.length;
+      node.classList.toggle("done", i < now);
+      node.classList.toggle("now", i === now);
+    });
+    spots.forEach((spot, i) => i === now ? spot.setAttribute("aria-current", "step") : spot.removeAttribute("aria-current"));
+    document.getElementById("status").replaceChildren(el("b", {}, `${now + 1} of ${STEPS.length} `), STEPS[now].label);
   }
-
-  const isStop = (run, j) => run.stops.has(j) || (run.steps[j].kind === "call" && run.breakpoints.has(run.frames[run.steps[j].frame].function));
-
-  // The step commands as VS Code defines them; each gives a step index, or null at either end.
-  // Over and out follow the call stack, so while this frame awaits, other tasks' steps are passed.
-  function stepCommands(run, i) {
-    const here = run.steps[i];
-    const up = ancestorsOf(run, here.frame);
-    const ended = ENDS.has(here.kind);
-    const next = (test) => { for (let j = i + 1; j < run.steps.length; j++) if (test(run.steps[j], j)) return j; return null; };
-    const prev = (test) => { for (let j = i - 1; j >= 0; j--) if (test(run.steps[j], j)) return j; return null; };
-    const into = i + 1 < run.steps.length ? i + 1 : null;
-    const inCaller = (s) => up.has(s.frame);
-    return {
-      back: i > 0 ? i - 1 : null,
-      into,
-      over: (ended ? next(inCaller) : next(s => s.frame === here.frame || inCaller(s))) ?? (ended ? into : null),
-      out: (ended ? next(inCaller) : next(s => (s.frame === here.frame && ENDS.has(s.kind)) || inCaller(s))) ?? (ended ? into : null),
-      prevStop: prev((s, j) => isStop(run, j)),
-      nextStop: next((s, j) => isStop(run, j)),
-    };
-  }
-
-  // The current frame as of step i: its variables (in the order they appeared), the lines it has
-  // run since it was called, the line it is on, and the names the last line changed.
-  function frameAt(run, i) {
-    const frame = run.steps[i].frame;
-    let called = i;
-    while (called > 0 && !(run.steps[called].frame === frame && run.steps[called].kind === "call")) called--;
-    const vars = {}; const ran = new Set(); let line = null;
-    for (let j = called; j <= i; j++) {
-      const s = run.steps[j];
-      if (s.frame !== frame) continue;
-      line = s.line;
-      if (s.kind === "line") ran.add(s.line);
-      for (const [name, text] of Object.entries(s.changed)) {
-        if (text === null) delete vars[name]; // the variable left the frame
-        else if (!name.startsWith("(")) vars[name] = text;
-      }
-    }
-    const here = run.steps[i];
-    for (const [name, text] of Object.entries(here.changed)) if (name.startsWith("(") && text !== null) vars[name] = text;
-    const changed = here.kind === "call" ? new Set() : new Set(Object.keys(here.changed));
-    return { vars, ran, line, changed };
-  }
-
-  // Long or multi-line values fold, with their opening as the label.
-  function variable(name, text, changed, place) {
-    const long = text.includes("\n") || text.length > 120;
-    if (!long) return el("div", { class: "one" + (changed ? " changed" : "") }, el("span", { class: "vname" }, name), ` = ${text}`);
-    return el("details", { class: changed ? "changed" : null },
-      el("summary", {}, el("span", { class: "vname" }, name), " = ", el("span", { class: "label" }, folded(text).slice(0, 80) + " …"), " ", askButton(name, text, place)),
-      el("div", { class: "value" }, text));
-  }
-
-  const dialog = document.getElementById("dbg");
-  let debugging = null; // { w, run, step }
-
-  function openDebugger(w, step) {
-    debugging = { w, run: debugRun(w), step };
-    drawDebugger();
-    dialog.showModal();
-  }
-  dialog.addEventListener("close", () => { debugging = null; dialog.replaceChildren(); });
-
-  function drawDebugger() {
-    const { w, run, step } = debugging;
-    const here = run.steps[step];
-    const frame = run.frames[here.frame];
-    const commands = stepCommands(run, step);
-    const go = (n) => { if (n !== null) { debugging.step = n; drawDebugger(); } };
-    const button = (text, command, title) => el("button", { type: "button", "data-command": command, title, disabled: commands[command] === null ? "" : null, onclick: () => go(commands[command]) }, text);
-    const state = frameAt(run, step);
-    const place = `workflow \`${w.key}\` ("${w.title}"), debugger step ${step + 1} of ${run.steps.length}, frame \`${frame.function}\` at ${frame.path}:${state.line}`;
-    const names = Object.keys(state.vars);
-    const member = (name) => /^(self|this)\./.test(name);
-    const own = names.filter(name => !member(name)), members = names.filter(member);
-    const code = codeLines(frame.path, frame.start, frame.end, { hit: new Set([here.line]), ran: state.ran });
-    const stack = [];
-    for (let f = here.frame; f !== -1; f = run.frames[f].parent) stack.push(run.frames[f]);
-    const atEnd = step === run.steps.length - 1;
-    dialog.replaceChildren(
-      el("header", { class: "dbg-head" },
-        el("div", { class: "at", "data-step": step, "data-line": here.line },
-          el("span", { class: "fn" }, `${shortName(frame.function)}()`),
-          el("span", { class: "sub" }, `${frame.path}:${here.line} · ${STEP_WORDS[here.kind]} · step ${step + 1} of ${run.steps.length}${frame.task === "main" ? "" : " · " + frame.task}`),
-          run.stops.has(step) ? el("span", { class: "story" }, `Story step ${run.stops.get(step)}`) : null,
-          atEnd ? el("span", { class: "story" }, `End of the recording. The run ${w.exit.ok ? "passed" : "failed"}: ${w.exit.detail}`) : null),
-        el("button", { type: "button", class: "close", onclick: () => dialog.close() }, "Close")),
-      el("div", { class: "dbg-bar" },
-        button("◀◀ Stop", "prevStop", "Back to the previous stop (Shift+F5, C)"),
-        button("← Back", "back", "One step back (←, b)"),
-        button("Over ⤼", "over", "Step over (F10, o): the next line here, skipping the calls it makes"),
-        button("Into ↓", "into", "Step into (F11, i, →): the very next step, wherever it is"),
-        button("Out ↑", "out", "Step out (Shift+F11, u): to this function's return, then its caller"),
-        button("Stop ▶▶", "nextStop", "On to the next stop: a story step or a breakpoint (F5, c)")),
-      el("div", { class: "dbg-panes" },
-        el("div", { class: "code" }, code),
-        el("div", { class: "side" },
-          el("section", {}, el("h3", {}, `Variables in ${shortName(frame.function)}()`),
-            el("div", { class: "vars" }, names.length ? [
-              ...own.map(name => variable(name, state.vars[name], state.changed.has(name), place)),
-              members.length ? el("details", { class: "group" + (members.some(n => state.changed.has(n)) ? " changed" : "") },
-                el("summary", {}, el("span", { class: "vname" }, members[0].split(".")[0]), ` (${members.length} attributes)`),
-                el("div", { class: "vars" }, members.map(name => variable(name, state.vars[name], state.changed.has(name), place)))) : null,
-            ] : el("p", { class: "small muted" }, "No variables yet."))),
-          el("section", {}, el("h3", {}, "Call stack"),
-            el("ol", { class: "stack" }, stack.map(f => el("li", {}, `${shortName(f.function)}() · ${f.path}:${f.start}`))),
-            el("p", { class: "small muted" }, "Innermost first. Above the last one: the entry, which is not stepped into.")))));
-    const hit = code.querySelector(".ln.hit");
-    if (hit) requestAnimationFrame(() => { code.parentElement.scrollTop = hit.offsetTop - code.parentElement.clientHeight / 2; });
-  }
-
-  dialog.addEventListener("keydown", (event) => {
-    if (!debugging || event.target.closest("textarea")) return;
-    const key = { F10: "over", F11: event.shiftKey ? "out" : "into", F5: event.shiftKey ? "prevStop" : "nextStop", o: "over", i: "into", u: "out", c: "nextStop", C: "prevStop", b: "back", ArrowRight: "into", ArrowLeft: "back" }[event.key];
-    if (!key) return;
-    event.preventDefault();
-    const target = stepCommands(debugging.run, debugging.step)[key];
-    if (target !== null) { debugging.step = target; drawDebugger(); }
-  });
-
-  render(0);
-})();
+  addEventListener("scroll", follow, { passive: true });
+  narrow.addEventListener("change", () => { if (moment !== null) showMoment(moment); });
+  const map = document.querySelector(".map");
+  const measureMap = () => document.documentElement.style.setProperty("--map", `${map.offsetHeight}px`);
+  let drawnAt = 0;
+  const mapSize = new ResizeObserver(() => { if (moment === null && map.offsetWidth !== drawnAt) { drawnAt = map.offsetWidth; drawBoard(); } measureMap(); });
+  mapSize.observe(map);
+  openRun(runInHash() || DATA.runs[0], true);
+}
 </script>
 </body>
 </html>
