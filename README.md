@@ -26,7 +26,7 @@ Install the engineering skills into the central store and symlink them into Clau
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s charrette chat-id codemap codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
+  -s charrette chat-id codemap codetrail codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -109,6 +109,7 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 | compass | **Goes wide instead of deep.** Lays out the alternatives to a chosen solution and recommends one. Use when you want options. |
 | codemap | Maps a whole codebase (Python, JavaScript or TypeScript) on one page: areas, then sections, each with its job, entry points, key files and size, plus a statechart wherever the code keeps real state. A script computes the files, line counts and links between sections, and checks every hand-written `file:line`. Each section has a button that copies a ready `/codewalk` prompt, so you record only the sections you choose. |
 | codewalk | Records a real run of one section (Python, JavaScript or TypeScript) and publishes it as a puzzle page: each run is one scroll, a jigsaw flowchart fills in beside it, earlier key lines stay above the code with what they gave, and every underlined name opens the value it held. "Step through this" opens a time-travel debugger in the story's place, beside the puzzle, which steps into, over, out, back or to the next stop. Works on a `codemap` section, existing code, a diff, or a prototype staged before it is applied. |
+| codetrail | Opens a recorded `codewalk` section as a guided VS Code trail in the browser, served to your phone over Tailscale: the same chapters as CodeTour steps, each note holding the recorded values, plus a debug configuration per run. Reply "ok" and it shuts the editor and the share down. Needs `code`, `tailscale` and `uv`. |
 | charrette | Brainstorms a goal, a problem or a plan into one solution. Frames the problem (goal, success signal, time budget), goes wide on concepts that differ, converges on three approaches and lets you pick, then scopes the features and risks. Writes a brief that `sketchbook` drafts from. |
 | sketchbook | Brainstorms and researches the best UI/UX for any scenario (a trip template, a wedding admin board, a CRM, a timetable) and hands back clickable drafts to compare. Ranks well-known patterns (table, kanban, week grid, itinerary, map...) against the workflow, studies real products when none fits, then routes: a pile of planning material (a chat export, sheets, notes) to interactive plan boards (overview, Gantt timeline, decision log, kanban, moodboard) where every picture and chart traces to the sources, marketing sites to `design-taste-frontend`, apps to three `huashu-design` directions. Checks every draft in a real browser against UX rules, contrast and tap targets. |
 | keystone | Clean code pedagogy. GoF patterns, functions over inline code, OOP. To be applied for all types of code. |
@@ -156,6 +157,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 - Learn any code/module by stepping through a real run: `codewalk <path>`
 - Review a diff before you approve it: `codewalk HEAD`
 - See a prototype run before it touches the project: `codewalk <idea>`
+- Follow a recorded section in a real IDE, on your phone too: `codetrail <section>`
 
 **Personal**
 - Everyday questions answered from your own records: `familiar`
