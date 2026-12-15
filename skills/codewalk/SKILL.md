@@ -1,16 +1,18 @@
 ---
 name: codewalk
-description: Record real runs of one section's workflows — existing code, a diff, or a prototype not written yet — and publish them as a chapter-stories page with a time-travel debugger.
+description: Record real runs of one section's workflows — existing code, a diff, or a prototype not written yet — and publish them as a puzzle page with recorded values in the code and a time-travel debugger.
 argument-hint: "[codemap section prompt | path | diff-ref | idea to prototype]"
 disable-model-invocation: true
 ---
 
-The user wants to *see* one section of code run, deeply. The page tells each workflow as
-**chapter stories**: one step per screen, with its code, the real values the run held there,
-and one line on what happened. Any step opens the **time-travel debugger** at that point —
-step into, over, out, back, or to the next stop, with every variable's value at every step.
-The page replays a **recording** of one real run, so what the user reads is what actually
-happened.
+The user wants to *see* one section of code run, deeply. The page is a **puzzle**: each
+workflow is one scroll, and a jigsaw flowchart beside it fills in one piece per step. Each
+step shows its code, with the **key lines** of earlier steps kept above it and what each one
+gave, so a name can be followed down the page. Nested calls sit on rails under the line that
+waits for them. Every underlined name opens the value it held in the run; there is no values
+table. Any step opens the **time-travel debugger** in the story's place, beside the puzzle —
+step into, over, out, back, or to the next stop. The page replays a **recording** of one real
+run, so what the user reads is what actually happened.
 
 **Iron rule: project files change only at Step 10, on the user's "apply".** Everything
 before writes to `<project>/.codewalk/<section>/`; `.codewalk/` is added to
@@ -34,6 +36,8 @@ with `<pstack>/docs/harness/claude-code.md`. The Skill tool refuses pstack skill
 - **Stop** — where a walkthrough step is anchored in the recording: its call's first run of
   the step's lines ([page-format.md](references/page-format.md) has the rule). The debugger
   opens there, and "next stop" lands on every stop and every breakpoint call.
+- **Piece** — one step's place in the puzzle: its `label`, its **key line** (the line later
+  code depends on, usually the one that makes a name), and what that line `gave` in the run.
 - **Staging** — `.codewalk/<section>/staging/<slug>/`, where prototype code lives before it is applied.
 
 Rejected framings: the old *walk* (quiz-first) and *sweep* (chat trace) gears — a recording
@@ -156,12 +160,13 @@ Step 5, then the walkthrough as chapters — one chapter per idea, 1 to 7 steps 
 section's workflows together take up to about 13 chapters. Each step is a line range with the
 layered texts [captions.md](references/captions.md) gives (`title`, `gist`, `where`, `what`,
 `run`, optional `why`), written for a reader new to the code, in Simplified Technical
-English, with every term defined where it first appears. Mark the values that came in and
-went out with `came_in` and `went_out`.
+English, with every term defined where it first appears. Give each step its piece: `label`,
+`key` and `gave`, read from the recording, so the key lines down the page carry each name a
+later step reads.
 
 **Done when:** every workflow has a walkthrough, every chapter holds 1 to 7 steps, every range
-lies inside a file its recording ran, every step has all the texts captions.md requires, and
-every design reason in a `why` names its source from `why/<workflow>.md`.
+lies inside a file its recording ran, every step has all the texts captions.md requires and a
+`key` line inside its range whose `gave` matches the recording, and every design reason in a `why` names its source from `why/<workflow>.md`.
 
 ## Step 8 — Build
 
@@ -173,9 +178,10 @@ The build checks Step 7's walkthroughs and prints each step's anchor: its functi
 call of how many, the stop, and that call's arguments. Read each anchor against the step's
 `run` text. When a step anchored to the wrong call (the first try where the step is about
 the retry), add `"call": N` to the step and build again. It also hides secrets (secret-named variables and fields, key-shaped
-strings, secret environment values), and writes `.codewalk/<section>/page.html`. The page shows the
-first 20,000 characters of each value; every value in full goes to `.codewalk/<section>/texts.json`,
-and each variable's "ask" link copies a question naming its place there. It fails over
+strings, secret environment values), writes the home folder as `~`, and writes
+`.codewalk/<section>/page.html`. The page shows the first 20,000 characters of each value; every
+value in full goes to `.codewalk/<section>/texts.json`. JS and TS files need `node` and the
+project's own `typescript` package, which finds the names the popups open. It fails over
 14 MB; then narrow `--watch` and re-record.
 
 **Done when:** the build exits 0, and every step's printed anchor is the call its text

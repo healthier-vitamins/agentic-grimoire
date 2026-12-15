@@ -7,11 +7,15 @@ steps in order, and they must not need to leave the page to understand one.
 ## Shape of one step
 
 A step's caption comes in layers, one field each. The page shows `title`, `gist` and `run` with
-the code and the values; `where`, `what` and `why` open with one tap. So `gist` and `run` must
+the code; `where`, `what` and `why` open with one tap. So `gist` and `run` must
 make sense alone.
 
 - `title` — at most 6 words. It names what this code does: "The route checks the request".
   The bar at the top names the chapter; the title names the step.
+- `label` — at most 3 words, a verb first: "Find the dataset". It fits on the puzzle piece.
+- `gave` — at most about 40 characters: what the `key` line gave in this run, from the
+  recording: `_ScalePipeline()`, "2 partners, private fields removed", "cardPage is 2". Later
+  steps show it after the key line, so the reader can follow the name down.
 - `gist` — one sentence of at most 20 words, shown bold: what this step does in this run, with
   one real value. "The second try of chunk 2 succeeds after the first timed out."
 - `where` — **Where you are.** What ran just before this step, which function this is, and

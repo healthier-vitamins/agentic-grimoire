@@ -9,8 +9,8 @@ of every file they touch, inlined into one HTML file.
 
 Reads  <out>/walkthrough/<workflow>.json   (the agent writes it)
        <out>/recordings/<workflow>.json    (a recorder writes it)
-Writes <out>/page.html and <out>/texts.json, where <out> is <root>/.codewalk/<slug>, or
-<root>/.codewalk without --section. Prints where each walkthrough step anchored, and every
+Writes <out>/page.html (the puzzle page, assets/template.html) and <out>/texts.json (every
+value in full), where <out> is <root>/.codewalk/<slug>, or <root>/.codewalk without --section. Prints where each walkthrough step anchored, and every
 variable it hid. Both inputs are specified in `references/page-format.md`.
 """
 
@@ -21,6 +21,7 @@ import html
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,9 @@ from pygments.lexers import TextLexer, get_lexer_for_filename
 from pygments.token import STANDARD_TYPES, _TokenType
 from pygments.util import ClassNotFound
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import puzzle
+
 __all__ = ["main"]
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "template.html"
@@ -37,17 +41,10 @@ STEP_KINDS = ["call", "line", "await", "yield", "resume", "return", "raise", "un
 GONE = -1
 HIDDEN = "<hidden>"
 _CHAPTER_STEPS = 7  # most steps one chapter may hold
-_STEP_TEXTS = (
-    "title",
-    "gist",
-    "where",
-    "what",
-    "run",
-)  # every step needs these; `why` is optional
+# Every step needs these; `why` is optional. `label` names the puzzle piece and `gave` says
+# what the step's `key` line gave.
+_STEP_TEXTS = ("title", "label", "gist", "where", "what", "run", "gave")
 _SIZE_LIMIT = 14 * 1024 * 1024  # bytes; an artifact holds 16 MB
-# Characters of one value the page shows; the rest stays in .codewalk/texts.json, which the
-# page's "ask" link names, so a Claude Code session in the project can read the exact value.
-_PAGE_TEXT_LIMIT = 20_000
 # Name parts that mark a secret.
 _SECRET_PARTS = {"token", "secret", "password", "passwd", "pwd", "auth", "authorization",
                  "credential", "credentials", "cookie", "apikey", "jwt", "bearer"}  # fmt: skip
@@ -72,7 +69,6 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     root = Path(args.root).resolve()
     out_dir = root / ".codewalk" / (args.section or "")
-    texts_path = out_dir.relative_to(root).as_posix() + "/texts.json"
     try:
         workflows = _load_workflows(out_dir)
         files = _source_files(root, workflows)
@@ -90,10 +86,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"build failed:\n{error}", file=sys.stderr)
         return 1
     data = _page_data(files, workflows)
-    texts = data["texts"]
-    data["texts"] = [_page_text(text, texts_path) for text in texts]
-    data["texts_path"] = texts_path
-    page = _render(args.title, data)
+    texts = list(data["texts"])
+    page = _render(args.title, puzzle.bundle(data, root, _commit(root)))
     size = len(page.encode())
     if size > _SIZE_LIMIT:
         print(f"build failed: page is {size / 1e6:.1f} MB, over 14 MB. Narrow --watch and re-record.",
@@ -220,6 +214,13 @@ def _walkthrough_problems(
                 problems.append(
                     f"{where}: `caption` is replaced by `where`, `what`, `run`, `why`"
                 )
+            if not (
+                isinstance(step.get("key"), int)
+                and step["from"] <= step["key"] <= step["to"]
+            ):
+                problems.append(
+                    f"{where}: `key` must be a line number inside the step's range"
+                )
             if "call" in step and not (
                 isinstance(step["call"], int) and step["call"] >= 1
             ):
@@ -307,13 +308,6 @@ def _anchor_steps(workflow: dict[str, Any]) -> None:
             ) + _call_results(
                 frames, steps, values, by_frame, frame, step, hits[frame][-1]
             )
-            shown = {name for name, _value in step["values"]}
-            for name in (*step.get("came_in", []), *step.get("went_out", [])):
-                if name not in shown:
-                    problems.append(
-                        f"{label}: `{name}` in came_in/went_out is not among its values: "
-                        f"{', '.join(sorted(shown)) or 'none'}"
-                    )
             number = list(calls).index(frame) + 1
             print(
                 f"{label}: {frames[frame]['function']} call {number} of {len(calls)}, "
@@ -513,11 +507,15 @@ def _is_secret_name(name: str) -> bool:
 # ---- page data ----------------------------------------------------------------------------------
 
 
-def _page_text(text: str, texts_path: str) -> str:
-    if len(text) <= _PAGE_TEXT_LIMIT:
-        return text
-    rest = len(text) - _PAGE_TEXT_LIMIT
-    return f"{text[:_PAGE_TEXT_LIMIT]}\n… ({rest} more characters in {texts_path})"
+def _commit(root: Path) -> str:
+    """The commit the runs were recorded on, as the page names it."""
+    found = subprocess.run(
+        ["git", "-C", root, "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return found.stdout.strip() or "the working tree"
 
 
 def _page_data(
@@ -542,10 +540,11 @@ def _workflow_json(workflow: dict[str, Any], texts: _TextTable) -> dict[str, Any
             "title": chapter["title"],
             "steps": [
                 {
-                    **{name: step[name] for name in ("path", "from", "to", "anchor")},
+                    **{
+                        name: step[name]
+                        for name in ("path", "from", "to", "anchor", "key")
+                    },
                     **{name: step.get(name) or "" for name in (*_STEP_TEXTS, "why")},
-                    "came_in": step.get("came_in", []),
-                    "went_out": step.get("went_out", []),
                     "values": [
                         [texts.index(name), texts.index(value)]
                         for name, value in step["values"]
@@ -643,11 +642,11 @@ def _css_class(token: _TokenType) -> str:
 
 
 def _render(title: str, data: dict[str, Any]) -> str:
-    payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
-    page = TEMPLATE.read_text()
-    return page.replace("__TITLE__", html.escape(title)).replace(
-        "/*__DATA__*/null", payload
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace(
+        "</", "<\\/"
     )
+    page = TEMPLATE.read_text(encoding="utf-8")
+    return page.replace("__TITLE__", html.escape(title)).replace("__DATA__", payload)
 
 
 if __name__ == "__main__":

@@ -20,12 +20,12 @@ project root, with `/` separators. Lines are 1-based.
   "chapters": [
     { "title": "The upload starts", "steps": [
       { "path": "src/upload.py", "from": 12, "to": 18, "title": "The file is opened",
+        "label": "Split the file", "key": 15, "gave": "3 chunks of 'a.bin'",
         "gist": "The upload opens 'a.bin' and splits it into 3 chunks.",
-        "where": "…", "what": "…", "run": "…", "why": "…",
-        "came_in": ["path"] },
+        "where": "…", "what": "…", "run": "…", "why": "…" },
       { "path": "src/upload.py", "from": 40, "to": 52, "title": "The second try succeeds",
-        "gist": "…", "where": "…", "what": "…", "run": "…",
-        "call": 2, "went_out": ["(return value)"] }
+        "label": "Send a chunk", "key": 47, "gave": "200 OK",
+        "gist": "…", "where": "…", "what": "…", "run": "…", "call": 2 }
     ] }
   ],
   "breakpoints": ["upload._send_chunk"]
@@ -41,14 +41,15 @@ project root, with `/` separators. Lines are 1-based.
 - A **step** is one range of code. `path`, `from`, `to`: the range; `path` must be a file the
   recording ran. The texts, written as [captions.md](captions.md) says: `title`, `gist`,
   `where`, `what`, `run`, and optional `why`. The page shows the title, the gist, the code, the
-  step's values and `run`; `where`, `what` and `why` open with one tap.
+  step's `run`; `where`, `what` and `why` open with one tap.
+- `label`, `key`, `gave` — the step's puzzle piece. `label` names the piece. `key` is one line
+  inside the range: the line a later step depends on, usually the one that makes a name
+  later code reads. Every later step of the run shows it above its own code, with `gave`, what
+  that line gave in this run. The build fails on a `key` outside the range.
 - `call` — optional. Anchors the step to the Nth call (1-based) of the function around `from`.
   Without it, the step anchors to the first call that runs its lines. Set it when that first
   call is not the one the step is about: a function that fails once and then succeeds on a
   retry needs `"call": 2` on the step about the retry.
-- `came_in`, `went_out` — optional names from the step's values. The workflow's first and last
-  screens show them as what came in and what went out, with their values. The build fails on a
-  name the step's values lack.
 - `breakpoints` — optional; functions whose every call is a stop.
 
 ### The stop and the values
@@ -67,7 +68,12 @@ that line when it makes the closure, and that run does not count.
   step's lines, in call order: `name()` and the value it returned, for example
   `freshCutoff()`. A repeated name is numbered, `name() #2`. Anonymous functions and
   comprehensions (`(anonymous)`, `<lambda>`, `<listcomp>` and the like) and calls that
-  returned nothing are left out. `came_in` and `went_out` may name these rows.
+  returned nothing are left out.
+
+The page shows these values as popups on the names in the code, not as a table: a name opens
+its value before or after its line ran, a call opens what it returned, and `return` opens the
+function's return value. A name with no certain value has no underline: a callback's outer
+name when earlier calls disagree, refs, and constants.
 
 The build prints each step's anchor: the function, which call of how many, the stop, and the
 call's arguments. Read them against the step's text; a wrong call shows wrong values.
