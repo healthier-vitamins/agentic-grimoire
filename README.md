@@ -117,7 +117,7 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 | skillsmith | Create a new skill or audit an existing one, attempted Matt Pocock philosophies. |
 | ticketsmith | Draft a Jira ticket template from a description or the codebase: a short explanation of the work, an item table, and one sub-task per item. Interviews you in rounds with Matt Pocock's `grilling`, writes in `scribe` style (prompts to install either if missing). |
 | tally | Counts every item in one scope, across all your chats, into one table: Done, In progress, Planned, To do, Dropped, each with its evidence. Saves it to `.tally/<scope>.md` (git-ignored) so the next chat updates the same rows. **Use to see where the work stands.** |
-| dry-run | Shows every change a piece of work would make, as tables (steps, files, checks, decisions, what is left out), and stops for your approval before any code is written. Plans from the `tally`. |
+| dry-run | Explains what is about to be built, in plain words with a worked example, and waits for your go-ahead. Stops early when a dry run is the wrong tool. Ends by listing anything that changed since the briefing. |
 | inspection | Proves finished work against the real app and database. One exhibit per claim (screenshots, and database rows with the query, readable references and an Expected column), then every bug, error, failing test and unexpected row the run found, each with its cause and a prompt for a new chat. Publishes one page. |
 | watermark | Turn uncommitted work into clean atomic conventional commits for user to review code easily. Never pushes. |
 | scribe | Write for one reader, in plain linked sentences. Mechanism over concept, length borrowed from the document, and a cleanup pass against AI tells. |
