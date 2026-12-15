@@ -6,11 +6,28 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 
 ## Validation
 
-Before finishing coding work, run the validation commands that match the changed scope
-(project scripts first, else the installed tool directly):
+Before finishing coding work, validate the change's **blast radius**: the changed files and
+the code that depends on them. Run each check once, when the work is done, at this scope:
 
-- JS/TS: `lint`, `typecheck`, `format:check`, `test` scripts — or `npx eslint .`, `npx tsc --noEmit`, `npx prettier --check .`
-- Python: `uv run ruff check .`, `uv run ruff format --check .`, `uv run pyright`, `uv run pytest`
+- Tests: those related to the changed files, picked by the test runner's or build tool's own
+  selection mode (`jest --findRelatedTests`, `vitest related`, `nx affected`,
+  `cargo test -p <crate>`). With no such mode, or when it selects most of the suite, run
+  the test files of the changed modules and their direct callers.
+- Lint and format: the changed files.
+- Type check: the projects that contain the changed files, and the projects that import them.
+
+Use the project's scripts first, else the installed tool directly.
+
+Skip any check the project does not have, a placeholder script included, and say so in one
+line. Adding the tooling is the user's call. This scope is enough whether or not the project
+has a commit hook or CI.
+
+Do a check's full run, once, only when selection cannot see the change: shared config,
+dependencies, test setup, generated code. Leave even that to the commit hook when it does the
+same run. A project instruction that requires a wider run wins.
+
+A passing result stands until a file in its scope changes. After a fix, rerun the check that
+failed. Report each check with its scope.
 
 Do not finish with known safe-to-fix issues in the changed scope. Do not weaken rules or hide failures.
 
