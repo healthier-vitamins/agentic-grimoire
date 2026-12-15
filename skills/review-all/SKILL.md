@@ -44,7 +44,7 @@ Report each departure in this form:
 ```
 
 - Severity: P1 (will bite in production), P2 (should fix), P3 (nit).
-- Confidence decides what you show. 9-10 (verified by reading the code) and 7-8: show. 5-6: show, labelled "medium confidence". 3-4: appendix only. 1-2: only if P1.
+- Confidence decides what you show. 9-10 (certain from reading the code, still inferred) and 7-8: show. 5-6: show, labelled "medium confidence". 3-4: appendix only. 1-2: only if P1.
 - End with a one-line verdict: clean, or the count per severity.
 
 When a change departs from a convention that a senior would expect but the checklist does not list, report it anyway and say it should be added to `references/conventions.md`.
@@ -53,4 +53,8 @@ When a change departs from a convention that a senior would expect but the check
 
 ## 4. Report
 
-One `##` heading per reviewer, the conventions audit included, its findings as it gave them. Keep the reviewers separate: a finding two reviewers raised stays under both, marked "(also in X)". End with one line per reviewer naming its worst finding, then the offer: "Apply the fixes? I'll use `receiving-code-review` if it is installed."
+One `##` heading per reviewer, the conventions audit included, its findings as it gave them. Keep the reviewers separate: a finding two reviewers raised stays under both, marked "(also in X)".
+
+Label every finding **measured** (seen in a run: a command, a test, the app or the database) or **inferred** (read from the code); a finding with no label is inferred. Before the offer, reproduce each inferred UI or behaviour finding with Playwright on the screen that is live for the user, or with a failing test through the real code path (a test on a hand-built DOM does not count), and mark it reproduced, not reproduced, or not tried with the reason.
+
+End with one line per reviewer naming its worst finding, then the offer, which covers only measured and reproduced findings: "Apply the fixes? I'll use `receiving-code-review` if it is installed."
