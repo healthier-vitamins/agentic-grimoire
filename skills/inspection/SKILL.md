@@ -34,6 +34,8 @@ The scope filter decides what an exhibit shows, never what gets checked. Sweep t
 - **Gaps**: anything the plan, mockup or ticket asks for that the build lacks.
 - **Edges**: for each input the run added or changed, try empty, whitespace only, zero, negative, very large, long text with no spaces, HTML or script text, non-ASCII and currency symbols, max length + 1, and a double submit. For each screen the run touched, check 320 px wide, dark mode, the empty state, 50+ rows, and an error state from each backend it calls (401, 500, timeout). Probe a parser or validator through code: one script runs a table of input and expected output, and each failing case becomes a test row.
 
+A defect needs an exhibit from the running app, the database, the logs or a check command. A suspicion from reading code is **Unproven**: list it in the report with the code it points at and the repro that would prove it, and give it no severity and no New chat prompt.
+
 Each defect gets its own exhibit (screenshot, rows, log lines or test output) and these points:
 
 - **What**: the defect in one line.
@@ -53,7 +55,7 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 
 1. **List claims.** Take the tally's Done and In progress rows, or the work just finished. Done when: every claim has an ID and a planned exhibit type.
 2. **Mark the baseline.** Before driving the app, record the start time, each log file's current length, and, for each table the run will touch, its row count and highest ID. Done when: every touched table and log has a baseline.
-3. **Drive the real app.** Use real searches and real sign-ins; a mock only when the claim is about the mock, or to force an error state for Edges (label it in **How the app was run**). Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot.
+3. **Drive the real app.** First find which screen is live for this user: read the feature flags and settings that choose it (a version setting, an answer mode), and drive that screen. When the app is not running, start it with the project's run or verify skill, then drive it with Playwright. When it cannot start, stop the inspection and report BLOCKED with the start command and its error; a code read never stands in for the screen. Use real searches and real sign-ins; a mock only when the claim is about the mock, or to force an error state for Edges (label it in **How the app was run**). Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot of the live screen, or the inspection is BLOCKED.
 4. **Take data exhibits.** Done when: every data claim has an exhibit.
 5. **Sweep for defects.** Run every check in Defects. Done when: every touched table, log, the console and the check commands are each marked clean or listed with their defects, and every defect has its exhibit and four points.
 6. **Build the PDF.** Copy `report-template.html` into the scratchpad, fill it, and print it with Playwright: `page.pdf({ format: "A4", printBackground: true })`. Crop contact data and other sensitive fields out of every screenshot. Sections, in this order:
@@ -61,6 +63,6 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
    2. Summary table: `# | Check | Result | Evidence`. Result is a PASS, FAIL or PARTIAL badge. Evidence is one sentence with the row IDs. The last row is `Edges | N probed, M failed`.
    3. Note boxes: **Bugs found** (green when none block, red otherwise); **How the app was run** (ports, extra servers started, flags set, what was real and what was mocked, the LLM model); **Rows added to the database by this check**.
    4. One section per claim, grouped in parts with a page break before each part: heading with its badge, one line on the expected behaviour, the exhibits each with a caption naming the table, filter or screen, then the points. Copied text goes in a clipboard box.
-   5. Last part: **Deferred** (with the reason), **Deviations** from the plan, mockup or build report, **Defects** as a table `# | Finding | Cause | Evidence | Severity`, then the New chat prompts, **Before you commit** (actions only the user can take), **CI/CD**, and **Cleanup** (servers started and stopped).
+   5. Last part: **Deferred** (with the reason), **Deviations** from the plan, mockup or build report, **Defects** as a table `# | Finding | Cause | Evidence | Severity`, then the New chat prompts, **Unproven**, **Before you commit** (actions only the user can take), **CI/CD**, and **Cleanup** (servers started and stopped).
 
    Write the PDF to the scratchpad, give its full path in chat, and open it with `open`. Put the path in the tally's Evidence column for each inspected row; add each defect to the tally as a To do row. Done when: the PDF opens, every screenshot is legible at A4 width, its path is in chat, and the tally is updated.
