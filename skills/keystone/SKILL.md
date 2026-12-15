@@ -127,6 +127,11 @@ dimension (§8). They are different ideas — keep the words apart.
 Creating a file asserts "this belongs here". State in one line which folder it goes in and
 why.
 
+**Existing structure first.** New code goes in the file that already owns that
+responsibility. Where a parent file calls child files, flow goes in the parent and step
+detail goes in the child that owns the step. Before you create a file, tell the user which
+existing file you considered and why it does not fit.
+
 - Each tree level sorts by **one axis**. Pick the app's dominant axis and hold it: pipeline
   app → stages (`preprocessing/`), product app → features (screaming architecture, Martin),
   library → capabilities. An existing axis in the repo wins.
@@ -166,9 +171,11 @@ history settles it — commits touching A that never touch B were never one feat
 The cheap confirmation: the name needs an "and". `route_and_merge` is
 `decide_merge_route` plus `apply_merge_route`.
 
-Length itself is not a rule here. No line-count ceiling replaces the seam test, because a
-600-line file a reader can enter and leave costs less than a 150-line file that hides its
-door.
+**Length triggers the seam test.** When a change takes a source file past 500 lines, run
+the seam test and tell the user the result in one line. When a change adds code to a file
+over 800 lines, also propose a split along the seam, or name the reason the file stays
+whole. The split is its own change, made after the user agrees. Tests, data tables and
+generated files are exempt.
 
 ## 11. The docstring carries a worked example
 
@@ -202,7 +209,10 @@ Every one of these holds for the code just written:
   a loop, and every meaningful number is a named constant carrying its unit.
 - Every function over a structured value shows a worked example and names the checks it
   leaves out.
-- Every new file's folder was stated as a claim, on the tree's existing axis.
+- Every new file's folder was stated as a claim, on the tree's existing axis, and the user
+  was told which existing file was considered and why it does not fit.
 - Every pattern introducing runtime dispatch has ≥3 variants and a literal table.
 - Every module with a public surface has a direct test naming its behaviour.
-- The seam test was applied to any file that felt too large.
+- The seam test was applied to any file that felt too large or that the change took past 500
+  lines, and the user has the result. Each file over 800 lines that gained code also has a
+  proposed split or a stated reason to stay whole.
