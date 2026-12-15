@@ -79,8 +79,8 @@ sub-hooks, and its constants unexported in the same file.
 Newspaper order applies inside a file too — the exported component first, its local
 helpers and hooks below it.
 
-Size is not a rule. When a file feels too large, apply `keystone` §10: to change one half,
-must the reader read the other?
+When a file feels too large or passes a length mark in `keystone` §10, apply the seam test
+there: to change one half, must the reader read the other?
 
 ## 4. Context over prop-drilling
 

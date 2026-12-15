@@ -99,7 +99,9 @@ Considered and not adopted, recorded so they are not re-proposed:
 - **A line-count ceiling per file.** Measured against a real pipeline, the most confusing
   file had the *best* deep-module ratio (2 public functions of 21) and would have passed
   any plausible cap; the cap catches file bloat, which was never the reported pain.
-  Replaced by the seam test (§10) and visible public surface (§4).
+  Replaced by the seam test (§10) and visible public surface (§4). The 500 and 800 line
+  marks in §10 are triggers for that test: a file of any length may stay whole when the
+  seam test finds one feature.
 - **A maximum call-graph depth.** An eight-frame chain where every hop answers a different
   question reads fine. Depth only hurts when the hops do not pay, which is already covered
   by deep modules (§3) and SLAP (§5).
