@@ -50,6 +50,7 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 - Local and worktree databases: read freely.
 - Dev and UAT: ask once per run.
 - Production and pre-production: never; list what you would have checked instead.
+- Change settings only on local and worktree databases. Record each value in the baseline, restore it afterwards, read it back, and list it under Cleanup. Elsewhere, list the transition as not checked.
 
 ## Steps
 
