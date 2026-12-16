@@ -17,9 +17,9 @@ One **exhibit** per claim, followed by three points: **Claim**, **Look at** (the
 
 - the query, above the rows
 - the filter, stated in words: this run's row IDs, or the run window from start to end
-- every reference the claim depends on resolved to a readable value: `searchHistoryId 8` also shows that search's query text and owner
+- every reference the claim depends on resolved to a readable value: `orderId 8` also shows that order's item and owner
 - JSON split into one column per key the claim uses
-- an **Expected** column beside each checked field, naming its source (`viewerDivision`: expected `ICT`, from `user.division`); a mismatched cell is red
+- an **Expected** column beside each checked field, naming its source (`buyerTeam`: expected `Sales`, from `user.team`); a mismatched cell is red
 - expected and actual row counts
 - before and after values, when the run changes existing rows
 
@@ -49,7 +49,7 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 
 - Local and worktree databases: read freely.
 - Dev and UAT: ask once per run.
-- Preprd and prd: never; list what you would have checked instead.
+- Production and pre-production: never; list what you would have checked instead.
 
 ## Steps
 
