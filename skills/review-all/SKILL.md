@@ -9,7 +9,7 @@ Run the reviews below on one shared diff and report each one's findings. This is
 
 ## 1. Pin the diff
 
-- Fixed point: the argument, else the default branch (`main`).
+- Fixed point: the argument, else the repo's default branch: `git symbolic-ref --short refs/remotes/origin/HEAD` (for example `origin/development`), else whichever of `main` or `master` exists (`git rev-parse --verify --quiet <branch>`). When none resolves, ask the user for the fixed point.
 - Diff command: `git diff $(git merge-base <fixed point> HEAD)`. It compares the merge-base to the working tree, so uncommitted work counts. Pass this exact command to every reviewer in place of its own default.
 - Spec: the repo's plan file (`PLAN.md`, or the spec the commits name), if one exists.
 
