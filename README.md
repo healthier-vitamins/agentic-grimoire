@@ -32,7 +32,7 @@ npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex
 Optional: add the personal skills too:
 
 ```sh
-npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex -s familiar workbook
+npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex -s familiar travel-field-guide workbook
 ```
 
 _To pick skills one by one, drop the `-s` list. The picker groups them under Engineering and Personal; space on a group heading toggles the whole group._
@@ -133,6 +133,7 @@ Optional; not installed by the default command.
 | Skill | What it does |
 |---|---|
 | familiar | Answers everyday questions (trips, bookings, purchases) like a personal assistant: reads your mail, calendar, drive and signed-in sites first, then the web, and ends with up to two offers built from what it read. Fills in forms and payments in the shared browser but leaves the final click to you. Stays on until "stop familiar". **Use for questions about your own life, not code.** |
+| travel-field-guide | Builds a sourced, offline field guide for a trip: places near the stay ranked by walking and driving time, category filters, day-by-day plans and credited photos, as a private zip and a shareable one that drops booking links. **Use when planning a trip or an itinerary.** |
 | workbook | Turns maths questions into one printable revision sheet: the questions first, then worked solutions with every step written out and a graph under each. Answers are checked and graphs drawn by code, so they are exact. **Use when revising for a test.** Can also choose the questions from the course materials, and add an explanation to a step you ask about. |
 
 ## Work in progress
