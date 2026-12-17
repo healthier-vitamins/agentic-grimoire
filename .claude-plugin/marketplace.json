@@ -12,6 +12,7 @@
         "./skills/charrette",
         "./skills/chat-id",
         "./skills/codemap",
+        "./skills/codetrail",
         "./skills/codewalk",
         "./skills/compass",
         "./skills/dry-run",
@@ -33,7 +34,21 @@
       "description": "Optional skills for life outside code: revision sheets and a personal assistant.",
       "source": "./",
       "strict": false,
-      "skills": ["./skills/familiar", "./skills/workbook"]
+      "skills": ["./skills/familiar", "./skills/travel-field-guide", "./skills/workbook"]
+    },
+    {
+      "name": "huashu-design",
+      "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace. Sketchbook uses it.",
+      "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" },
+      "strict": false,
+      "skills": ["./"]
+    },
+    {
+      "name": "threejs",
+      "description": "threejs-fundamentals from CloudAI-X/threejs-skills, packaged here so it installs and updates from a marketplace.",
+      "source": { "source": "git-subdir", "url": "CloudAI-X/threejs-skills", "path": "skills/threejs-fundamentals" },
+      "strict": false,
+      "skills": ["./"]
     }
   ]
 }
