@@ -101,6 +101,8 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 
 >The CLAUDE.md and AGENTS.md guidelines delegate work to subagents. There **will** be an increased in tokens consumption rate. Worth it for cleaner context on big tasks, skip it if you want a lean setup.
 
+**Editing the guidelines.** `guidelines/codex.md` mirrors `guidelines/claude.md`. Turn on the pre-commit hook once per clone with `git config core.hooksPath .githooks`. When you commit a change to `claude.md` without `codex.md`, the hook asks Codex to port it and stops the commit so you can review `git diff guidelines/codex.md`. For a Claude-only change, commit with `SKIP_CODEX_PORT=1`. Test the hook with `.githooks/pre-commit.test.sh`.
+
 ## Engineering skills
 
 | Skill | What it does |
