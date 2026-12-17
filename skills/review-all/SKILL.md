@@ -29,7 +29,7 @@ When the diff file is empty, report "No changes to review" and stop.
 
 ## 2. Run the reviewers
 
-Invoke the first three with the Skill tool, one after another, giving each the diff file:
+Run the first three one after another, giving each the diff file. Invoke each with the Skill tool; in a harness without one (Codex), read the skill's `SKILL.md` and follow it. A reviewer that is not installed gets a recorded skip, "skipped: not installed". Each report names the files it reviewed.
 
 1. `code-review`: pass the fixed point and the spec path.
 2. `ponytail:ponytail-review`.
