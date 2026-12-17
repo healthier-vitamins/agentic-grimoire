@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# A staged change to guidelines/claude.md must ship with its Codex counterpart in guidelines/codex.md.
+# When codex.md is not staged, Codex ports the change into the working tree and the commit stops for review.
+# Enable once per clone: git config core.hooksPath .githooks
+set -u
+
+staged=$(git diff --cached --name-only)
+grep -qx 'guidelines/claude.md' <<<"$staged" || exit 0
+grep -qx 'guidelines/codex.md' <<<"$staged" && exit 0
+[ -n "${SKIP_CODEX_PORT:-}" ] && exit 0
+
+if ! command -v codex >/dev/null 2>&1; then
+  echo "pre-commit: guidelines/claude.md changed without guidelines/codex.md, and codex is not installed." >&2
+  echo "Port the change by hand and stage it, or commit with SKIP_CODEX_PORT=1 if it is Claude-only." >&2
+  exit 1
+fi
+
+root=$(git rev-parse --show-toplevel)
+log="$(git rev-parse --absolute-git-dir)/codex-port.log"
+before=$(git hash-object "$root/guidelines/codex.md")
+echo "pre-commit: asking Codex to port the guidelines/claude.md change to guidelines/codex.md (log: $log)" >&2
+
+{
+  cat <<'BRIEF'
+guidelines/claude.md holds the user's global guidelines for Claude Code. guidelines/codex.md holds
+the same guidelines for Codex and is installed as ~/.codex/AGENTS.md. Below is a staged change to
+claude.md. Apply the equivalent change to guidelines/codex.md, in Codex terms: Codex's own tools,
+its agents (researcher, executor, explorer in agents/codex/) and its model names. Leave out what only
+applies to Claude Code, such as the Skill tool, Claude hooks, Claude model names or opusplan. If the
+whole change is Claude-only, leave codex.md unchanged. Edit only guidelines/codex.md, and keep its
+structure and voice.
+
+BRIEF
+  git diff --cached -- guidelines/claude.md
+} | codex exec -s workspace-write -C "$root" - > "$log" 2>&1
+
+if [ "$(git hash-object "$root/guidelines/codex.md")" = "$before" ]; then
+  echo "pre-commit: Codex found nothing to port. If the change is Claude-only, commit with SKIP_CODEX_PORT=1." >&2
+else
+  echo "pre-commit: Codex updated guidelines/codex.md. Review it (git diff guidelines/codex.md), stage it, and commit again." >&2
+fi
+other_changes=$(git status --porcelain | grep -v ' guidelines/codex.md$' | grep '^.[MD?]')
+[ -z "$other_changes" ] || printf 'pre-commit: these unstaged files also changed, check them:\n%s\n' "$other_changes" >&2
+exit 1
