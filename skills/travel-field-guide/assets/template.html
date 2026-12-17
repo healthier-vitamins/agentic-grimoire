@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Field guide</title>
+<style>
+:root{
+  --bg:#f6f2ea;--panel:#fffdf9;--ink:#1f1c18;--muted:#6a6259;--line:#e4dccf;--soft:#efe8dc;
+  --accent:#0d6b58;--accent-ink:#ffffff;--warn:#9a4a00;--warn-bg:#fff1df;
+  --c1:#c2410c;--c2:#7c3aed;--c3:#0369a1;--c4:#b91c1c;--c5:#047857;--c6:#a16207;--c7:#be185d;--c8:#4b5563;
+  --radius:14px;--shadow:0 1px 2px rgba(40,30,20,.06),0 4px 16px rgba(40,30,20,.06);
+  font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#15130f;--panel:#1e1b16;--ink:#f2ece2;--muted:#b3a99b;--line:#363027;--soft:#2a251e;
+  --accent:#4cc7a6;--accent-ink:#0d1f1a;--warn:#ffb86b;--warn-bg:#33240f;
+  --c1:#fb923c;--c2:#a78bfa;--c3:#38bdf8;--c4:#f87171;--c5:#34d399;--c6:#facc15;--c7:#f472b6;--c8:#9ca3af;
+  --shadow:0 1px 2px rgba(0,0,0,.4);
+}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{line-height:1.5;font-size:16px;-webkit-text-size-adjust:100%}
+a{color:var(--accent)}
+button{font:inherit;color:inherit}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+
+header{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.top{display:flex;align-items:center;gap:12px;padding:12px 0 8px}
+.title{flex:1;min-width:0}
+.title h1{margin:0;font-size:20px;letter-spacing:-.01em;line-height:1.2}
+.title p{margin:2px 0 0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{min-width:44px;height:44px;border:1px solid var(--line);background:var(--panel);border-radius:12px;cursor:pointer;padding:0 12px;font-size:14px}
+nav.tabs{display:flex;gap:4px;padding-bottom:8px;overflow-x:auto}
+nav.tabs button{flex:1;min-height:44px;border:0;background:transparent;border-radius:10px;cursor:pointer;font-weight:600;color:var(--muted);white-space:nowrap;padding:0 14px}
+nav.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+
+.chiprow{display:flex;gap:8px;overflow-x:auto;padding:14px 0 6px;scrollbar-width:none}
+.chiprow::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:0 16px;cursor:pointer;font-size:14px;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip .n{font-weight:500;opacity:.75;font-size:12px}
+.chip .sw{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dayc{flex-direction:column;justify-content:center;gap:0;border-radius:14px;padding:6px 14px;line-height:1.15;align-items:flex-start}
+.dayc small{font-weight:500;font-size:12px;opacity:.8;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.dayhead{margin:14px 0 8px}
+.dayhead h2{margin:0;font-size:24px;letter-spacing:-.02em;line-height:1.2}
+.dayhead .date{color:var(--muted);font-weight:600;font-size:14px}
+.callout{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 14px;margin:10px 0;font-size:15px}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-bg)}
+.timeline{list-style:none;margin:8px 0 24px;padding:0}
+.stop{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:10px}
+.rail{display:flex;flex-direction:column;align-items:center;grid-row:span 2}
+.dot{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none;margin-top:10px}
+.rail .line{flex:1;width:2px;background:var(--line);margin:4px 0 0}
+.stop:last-child .rail .line{display:none}
+.leg{font-size:13px;color:var(--muted);padding:4px 0 14px;display:flex;flex-wrap:wrap;gap:4px 14px;min-height:8px}
+.leg a{color:var(--muted)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.cardbtn{display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:12px;width:100%;text-align:left;border:0;background:none;padding:14px;cursor:pointer}
+.cardbtn.noimg{grid-template-columns:minmax(0,1fr)}
+.thumb{width:92px;height:92px;border-radius:10px;object-fit:cover;background:var(--soft)}
+.cat{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;display:flex;align-items:center;gap:6px}
+.cat i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.card h3{margin:2px 0 2px;font-size:18px;line-height:1.25;letter-spacing:-.01em;overflow-wrap:anywhere}
+.area{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.why{margin:6px 0 0;font-size:15px}
+.times{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.pill{font-size:13px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--soft);white-space:nowrap}
+.pill.new{background:var(--accent);color:var(--accent-ink)}
+.pill.when{background:transparent;border:1px solid var(--line)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.list{background:#fde68a;color:#5b3a00}
+.areasec{border-left:6px solid var(--area);padding-left:12px;margin:18px 0 8px}
+.areahead{margin:0 0 8px;font-size:18px;line-height:1.3;overflow-wrap:anywhere}
+.areahead span{display:block;font-size:13px;font-weight:500;color:var(--muted)}
+.areasec .grid{margin-bottom:8px}
+.nearby{display:flex;flex-wrap:wrap;gap:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,320px),1fr));gap:12px;margin:6px 0 32px}
+.toolbar{display:flex;gap:8px;align-items:center;margin:4px 0 10px;flex-wrap:wrap}
+.toolbar input{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:0 14px;font:inherit}
+.toolbar select{min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);padding:0 10px;font:inherit}
+.count{color:var(--muted);font-size:13px;margin:0 0 6px}
+.empty{padding:32px 16px;text-align:center;color:var(--muted)}
+
+.mapbox{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);margin:10px 0;overflow:hidden}
+.mapbox svg{display:block;width:100%;height:auto}
+.mapbox .pin{cursor:pointer}
+.mapbox .pin:focus{outline:none}
+.mapbox .pin:focus circle:first-of-type,.mapbox .pin:hover circle:first-of-type{stroke:var(--ink);stroke-width:3}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--muted);margin:6px 0 4px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:50%}
+.maptip{font-size:13px;color:var(--muted);margin:4px 0 24px}
+
+.notes{display:grid;gap:12px;margin:14px 0 32px}
+.notes .card{padding:14px 16px}
+.notes h3{font-size:16px;margin:0 0 4px}
+.notes p{margin:0}
+
+dialog{border:0;padding:0;background:var(--panel);color:var(--ink);border-radius:18px;width:min(720px,calc(100vw - 24px));max-height:min(88vh,900px);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(15,12,8,.55)}
+@media (max-width:600px){dialog{width:100vw;max-width:100vw;max-height:92vh;margin:auto 0 0;border-radius:18px 18px 0 0}}
+.sheet{padding:0 0 18px}
+.sheethead{position:sticky;top:0;background:var(--panel);display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line);z-index:1}
+.sp{flex:1}
+.gallery{display:flex;gap:8px;overflow-x:auto;padding:14px 16px 0;scroll-snap-type:x mandatory}
+.gallery figure{margin:0;flex:none;width:min(78%,420px);scroll-snap-align:start}
+.gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px;background:var(--soft);cursor:zoom-in;display:block}
+.gallery figcaption{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.body{padding:12px 16px 0}
+.body h2{margin:4px 0 2px;font-size:24px;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere}
+.sec{margin-top:16px}
+.sec h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.sec p{margin:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:14px;border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+sup a{text-decoration:none;font-size:11px;font-weight:700;padding:0 2px}
+.go{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.go a{display:block;border:1px solid var(--line);border-radius:12px;padding:10px 12px;text-decoration:none;color:var(--ink);min-height:44px}
+.go b{font-size:20px;display:block}
+.go small{color:var(--muted);font-size:12px;display:block}
+.srcs{margin:0;padding-left:22px;font-size:14px}
+.srcs li{margin:2px 0;overflow-wrap:anywhere}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btn{min-height:44px;display:inline-flex;align-items:center;border-radius:12px;padding:0 14px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600;font-size:14px;background:var(--panel);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.lightbox img{max-width:100%;max-height:78vh;display:block;margin:0 auto}
+.lightbox .cap{padding:8px 16px;font-size:13px;color:var(--muted)}
+footer{color:var(--muted);font-size:13px;padding:8px 0 40px}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top">
+      <div class="title"><h1 id="h-title"></h1><p id="h-line"></p></div>
+      <button class="iconbtn" id="open-method" aria-label="How travel times are worked out">How</button>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" data-view="plan" aria-selected="true">Plan</button>
+      <button role="tab" data-view="places" aria-selected="false">Places</button>
+      <button role="tab" data-view="map" aria-selected="false">Map</button>
+      <button role="tab" data-view="notes" aria-selected="false">Notes</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="view-plan" aria-label="Day plans">
+    <div class="chiprow" id="day-chips" role="group" aria-label="Choose a day"></div>
+    <div id="day-body"></div>
+  </section>
+
+  <section id="view-places" hidden aria-label="All places">
+    <div class="chiprow" id="cat-chips" role="group" aria-label="Filter by category"></div>
+    <div class="toolbar">
+      <input id="q" type="search" placeholder="Search places, dishes, streets" aria-label="Search places">
+      <select id="sort" aria-label="Sort places">
+        <option value="area">By area</option>
+        <option value="walk">Nearest on foot</option>
+        <option value="drive">Nearest by car</option>
+        <option value="name">A–Z</option>
+      </select>
+    </div>
+    <p class="count" id="count" aria-live="polite"></p>
+    <div class="grid" id="place-grid"></div>
+  </section>
+
+  <section id="view-map" hidden aria-label="Map of places">
+    <div class="chiprow" id="map-chips" role="group" aria-label="Filter the map by category"></div>
+    <div class="mapbox"><svg id="map" role="group" aria-label="Schematic map of places around the stay"></svg></div>
+    <div class="legend" id="legend"></div>
+    <p class="maptip">Schematic, north up, star at your stay. There are no streets drawn: open a place for its route links. Places beyond the frame sit on its edge with a dashed ring.</p>
+  </section>
+
+  <section id="view-notes" hidden aria-label="Trip notes">
+    <div class="notes" id="notes"></div>
+  </section>
+
+  <footer id="foot"></footer>
+</main>
+
+<dialog id="detail" aria-label="Place details"><div class="sheet" id="detail-body"></div></dialog>
+<dialog id="lightbox" class="lightbox" aria-label="Photo"><div class="sheethead"><span class="sp"></span><button class="iconbtn" data-close>Close</button></div><img id="lb-img" alt=""><div class="cap" id="lb-cap"></div></dialog>
+<dialog id="method" aria-label="How travel times are worked out"><div class="sheet"><div class="sheethead"><b>How travel times are worked out</b><span class="sp"></span><button class="iconbtn" data-close>Close</button></div><div class="body" id="method-body"></div></div></dialog>
+
+<script>
+const GUIDE=/*GUIDE_JSON*/null;
+
+const CAT_COLOURS=['--c1','--c2','--c3','--c4','--c5','--c6','--c7','--c8'];
+const places=GUIDE.places;
+const placeById=Object.fromEntries(places.map(p=>[p.id,p]));
+const categories=[...new Set(places.map(p=>p.cat))];
+const days=GUIDE.days||[];
+const areas=GUIDE.areas||[];
+const areaById=Object.fromEntries(areas.map(a=>[a.id,a]));
+const lists=[...new Set(places.flatMap(p=>p.lists||[]))];
+const state={day:days[0]?.id,cat:'All',mapCat:'All',q:'',sort:areas.length?'area':'walk'};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colour=cat=>`var(${CAT_COLOURS[categories.indexOf(cat)%CAT_COLOURS.length]})`;
+// golden-angle hues keep neighbouring area numbers far apart on the colour wheel
+const areaColour=id=>{const i=areas.findIndex(a=>a.id===id);return i<0?'transparent':`hsl(${(i*137.5+20)%360} 62% 44%)`};
+const inFilter=(p,f)=>f==='All'||p.cat===f||(f.startsWith('list:')&&(p.lists||[]).includes(f.slice(5)));
+const source=key=>GUIDE.sources[key];
+// "Ốc Oanh" matches a search for "oc oanh": drop accents, and đ has no decomposed form
+const plain=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[đĐ]/g,'d').toLowerCase();
+const sourceLink=key=>source(key)?` <a href="${esc(source(key)[1])}" target="_blank" rel="noopener">${esc(source(key)[0])}</a>`:'';
+
+function main(){
+  renderHeader();
+  renderDayChips();renderDay();
+  renderCatChips('cat-chips','cat',renderPlaces);renderPlaces();
+  renderCatChips('map-chips','mapCat',renderMap);renderMap();renderLegend();
+  renderNotes();renderMethod();
+  wire();
+  const m=location.hash.match(/^#place\/(.+)$/);if(m)openPlace(decodeURIComponent(m[1]));
+}
+
+/* header, notes, method */
+function renderHeader(){
+  const t=GUIDE.trip;
+  document.title=`${t.city} · ${t.dates}`;
+  $('h-title').textContent=t.title||t.city;
+  $('h-line').textContent=`${t.dates} · based in ${t.stay_area}`;
+  $('foot').textContent=`${places.length} places · ${days.length} day plans · facts checked ${t.checked}. Every fact links its source; a social post is one person's visit on the date shown.`;
+}
+function renderNotes(){
+  const t=GUIDE.trip;
+  const notes=[...(t.notes||[]),...(t.private_notes||[])];
+  $('notes').innerHTML=notes.map(n=>`<div class="card"><h3>${esc(n.heading)}</h3><p>${esc(n.text)}${sourceLink(n.source)}</p></div>`).join('')||'<p class="empty">No trip notes yet.</p>';
+}
+function renderMethod(){
+  const m=GUIDE.method||{};
+  $('method-body').innerHTML=`<p>Walking and driving times come from <b>${esc(m.engine||'a routing model')}</b>, retrieved ${esc(m.retrieved||'—')}: from your stay's map point to each place's pin, and between consecutive stops on a day plan.</p>
+  <p>They are models. Walking assumes the pin is the entrance. Driving has <b>no traffic</b>, parking or ride-hail wait, so a Grab in rush hour can take much longer. Minutes are rounded up.</p>
+  <p>Each time links the same route on OpenStreetMap, and the raw routing answer is saved in the <code>research/</code> folder.</p>`;
+}
+
+/* plan */
+function renderDayChips(){
+  $('day-chips').innerHTML=days.map(d=>`<button class="chip dayc" aria-pressed="${d.id===state.day}" data-day="${esc(d.id)}"><span>${esc(d.short||d.date||d.title)}</span><small>${esc(d.short?d.title:'')}</small></button>`).join('');
+}
+function renderDay(){
+  const d=days.find(x=>x.id===state.day);
+  if(!d){$('day-body').innerHTML='<p class="empty">No day plans yet. Add <code>days</code> to guide.json, then run route.py.</p>';return}
+  let html=`<div class="dayhead"><div class="date">${esc(d.date||'')}</div><h2>${esc(d.title)}</h2></div>`;
+  if(d.note)html+=`<div class="callout">${esc(d.note)}${sourceLink(d.noteSource)}</div>`;
+  if(d.warning)html+=`<div class="callout warn">${esc(d.warning)}</div>`;
+  html+='<ol class="timeline">';
+  d.stops.forEach((id,i)=>{
+    const p=placeById[id];const leg=(d.legs||[])[i];const when=(d.times||[])[i];
+    const isLast=i===d.stops.length-1;
+    html+=`<li class="stop"><div class="rail"><span class="dot" style="background:${colour(p.cat)}">${i+1}</span><span class="line"></span></div>${card(p,when)}<div class="leg">${leg&&!isLast?`↓ next stop: ${travel(leg.walk,'walk')} ${travel(leg.drive,'drive')}`:''}</div></li>`;
+  });
+  $('day-body').innerHTML=html+'</ol>';
+}
+function travel(r,mode){
+  if(!r)return'';
+  return `<a href="${esc(r.route_url)}" target="_blank" rel="noopener">${mode==='walk'?'🚶':'🚗'} ${r.minutes} min ${mode==='walk'?'walk':'drive'} · ${r.km} km</a>`;
+}
+
+/* places */
+function renderCatChips(el,key){
+  const all=['All',...categories,...lists.map(l=>`list:${l}`)];
+  const count=c=>places.filter(p=>inFilter(p,c)).length;
+  const swatch=c=>c==='All'?'':c.startsWith('list:')?'★ ':`<span class="sw" style="background:${colour(c)}"></span>`;
+  $(el).innerHTML=all.map(c=>`<button class="chip" aria-pressed="${state[key]===c}" data-cat="${esc(c)}">${swatch(c)}${esc(c.replace(/^list:/,''))} <span class="n">${count(c)}</span></button>`).join('');
+}
+function visiblePlaces(){
+  const list=places.filter(p=>{
+    if(!inFilter(p,state.cat))return false;
+    if(!state.q)return true;
+    const text=[p.name,p.area,p.why,p.note,p.cat,...(p.chips||[]).map(c=>c[0])].join(' ');
+    return plain(text).includes(plain(state.q));
+  });
+  const seconds={walk:p=>p.walk?.seconds??Infinity,drive:p=>p.drive?.seconds??Infinity};
+  if(state.sort==='name')list.sort((a,b)=>a.name.localeCompare(b.name));
+  else list.sort((a,b)=>seconds[state.sort==='drive'?'drive':'walk'](a)-seconds[state.sort==='drive'?'drive':'walk'](b));
+  return list;
+}
+function renderPlaces(){
+  const list=visiblePlaces();
+  $('count').textContent=`${list.length} of ${places.length} places`;
+  if(!list.length){$('place-grid').innerHTML=`<div class="empty">Nothing matches “${esc(state.q)}”. Clear the search or choose All.</div>`;return}
+  if(state.sort!=='area'){$('place-grid').innerHTML=list.map(p=>card(p)).join('');return}
+  const sections=[...areas.map(a=>({area:a,items:list.filter(p=>p.area_id===a.id)})),{area:null,items:list.filter(p=>!areaById[p.area_id])}];
+  $('place-grid').innerHTML=sections.filter(s=>s.items.length).map(({area,items})=>`<section class="areasec" style="--area:${area?areaColour(area.id):'var(--line)'}">
+    <h3 class="areahead">${area?esc(area.name):'Farther out, on their own'} <span>${items.length} here${area?' · all within about 1 km, a 15-minute walk':''}</span></h3>
+    <div class="grid">${items.map(p=>card(p)).join('')}</div></section>`).join('');
+}
+function card(p,when){
+  const img=p.gallery?.[0]?.image;
+  const planned=days.filter(d=>d.stops.includes(p.id)).map(d=>d.short||d.title);
+  const area=areaById[p.area_id];
+  return `<article class="card" style="border-left:6px solid ${area?areaColour(area.id):'var(--line)'}"><button class="cardbtn${img?'':' noimg'}" data-open="${esc(p.id)}" aria-label="Open ${esc(p.name)}">
+    <div><div class="cat" style="color:${colour(p.cat)}"><i style="background:${colour(p.cat)}"></i>${esc(p.cat)}</div>
+    <h3>${esc(p.name)}</h3><div class="area">${esc(p.area)}</div>
+    <p class="why">${esc(p.why)}</p>
+    <div class="times">${when?`<span class="pill when">${esc(when)}</span>`:''}${p.walk?`<span class="pill">🚶 ${p.walk.minutes} min</span>`:''}${p.drive?`<span class="pill">🚗 ${p.drive.minutes} min</span>`:''}${(p.lists||[]).map(l=>`<span class="pill list">★ ${esc(l)}</span>`).join('')}${area&&state.sort!=='area'?`<span class="pill when">📍 ${esc(area.name)}</span>`:''}${p.new?'<span class="pill new">New</span>':''}${p.against?.text?'<span class="pill warn">Heads-up</span>':''}${!when&&planned.length?`<span class="pill when">${esc(planned.join(', '))}</span>`:''}</div></div>
+    ${img?`<img class="thumb" src="${esc(img)}" alt="" loading="lazy">`:''}
+  </button></article>`;
+}
+
+/* map */
+function renderMap(){
+  const W=1000,H=760,pad=48,o=GUIDE.origin;
+  const pts=places.filter(p=>p.lat!=null);
+  // frame the nearest 90% so a far day trip does not squash the city; the rest sit on the edge
+  const dist=p=>Math.hypot(p.lat-o.lat,p.lon-o.lon);
+  const sorted=pts.map(dist).sort((a,b)=>a-b);
+  const cut=(sorted[Math.floor((sorted.length-1)*.9)]||0.01)*1.05;
+  const framed=pts.filter(p=>dist(p)<=cut);
+  const lats=[o.lat,...framed.map(p=>p.lat)],lons=[o.lon,...framed.map(p=>p.lon)];
+  const minLat=Math.min(...lats),maxLat=Math.max(...lats),minLon=Math.min(...lons),maxLon=Math.max(...lons);
+  const kx=Math.cos(o.lat*Math.PI/180);
+  const scale=Math.min((W-2*pad)/(((maxLon-minLon)*kx)||1e-3),(H-2*pad)/((maxLat-minLat)||1e-3));
+  const ox=(W-(maxLon-minLon)*kx*scale)/2,oy=(H-(maxLat-minLat)*scale)/2;
+  const X=lon=>ox+(lon-minLon)*kx*scale,Y=lat=>H-oy-(lat-minLat)*scale;
+  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+  const kmPx=scale/111.32;
+  let rings='';
+  for(const a of areas){
+    const members=pts.filter(p=>p.area_id===a.id);
+    const cx=members.reduce((s,p)=>s+X(p.lon),0)/members.length,cy=members.reduce((s,p)=>s+Y(p.lat),0)/members.length;
+    if(cx<0||cx>W||cy<0||cy>H)continue;
+    const r=Math.max(...members.map(p=>Math.hypot(X(p.lon)-cx,Y(p.lat)-cy)))+22;
+    rings+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${areaColour(a.id)}" fill-opacity=".08" stroke="${areaColour(a.id)}" stroke-width="2.5" stroke-dasharray="7 5"/><text x="${cx}" y="${Math.max(18,cy-r-6)}" text-anchor="middle" font-size="15" font-weight="700" fill="${areaColour(a.id)}">${esc(a.name.replace(/^Around /,''))}</text>`;
+  }
+  let g=rings+`<path d="M${pad} ${H-22}h${kmPx}" stroke="var(--muted)" stroke-width="3"/><text x="${pad}" y="${H-32}" font-size="18" fill="var(--muted)">1 km</text><text x="${W-pad}" y="${pad}" text-anchor="end" font-size="18" fill="var(--muted)">N ↑</text>`;
+  for(const p of pts){
+    if(!inFilter(p,state.mapCat))continue;
+    const rx=X(p.lon),ry=Y(p.lat);const x=clamp(rx,16,W-16),y=clamp(ry,16,H-16);const off=x!==rx||y!==ry;
+    g+=`<g class="pin" tabindex="0" role="button" data-open="${esc(p.id)}" aria-label="${esc(p.name)}${off?', beyond the frame':''}"><title>${esc(p.name)}</title><circle cx="${x}" cy="${y}" r="11" fill="${colour(p.cat)}" stroke="${off?'var(--ink)':'var(--panel)'}" stroke-width="2" ${off?'stroke-dasharray="4 3"':''}/><circle cx="${x}" cy="${y}" r="24" fill="transparent"/></g>`;
+  }
+  const hx=X(o.lon),hy=Y(o.lat);
+  g+=`<g aria-hidden="true"><path transform="translate(${hx} ${hy})" d="M0 -17l5 10 11 1.6-8 7.8 1.9 11-9.9-5.2-9.9 5.2 1.9-11-8-7.8 11-1.6z" fill="var(--ink)" stroke="var(--panel)" stroke-width="2"/><text x="${hx+20}" y="${hy+6}" font-size="18" font-weight="700" fill="var(--ink)">Stay</text></g>`;
+  const svg=$('map');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
+}
+function renderLegend(){
+  $('legend').innerHTML=categories.map(c=>`<span><i style="background:${colour(c)}"></i>${esc(c)}</span>`).join('')+'<span>★ your stay</span>';
+}
+
+/* detail */
+function openPlace(id){
+  const p=placeById[id];if(!p)return;
+  const keys=[...new Set([p.main,p.whySource,...(p.chips||[]).map(c=>c[1]),p.noteSource,p.mediaNoteSource,p.against?.source,...(p.sources||[])].filter(k=>k&&source(k)))];
+  const n=k=>keys.indexOf(k)+1;
+  const cite=k=>k&&source(k)?`<sup><a href="#src-${n(k)}" aria-label="source ${n(k)}">${n(k)}</a></sup>`:'';
+  const gallery=p.gallery||[];
+  const inDays=days.filter(d=>d.stops.includes(p.id));
+  $('detail-body').innerHTML=`
+  <div class="sheethead"><span class="cat" style="color:${colour(p.cat)}"><i style="background:${colour(p.cat)}"></i>${esc(p.cat)}</span><span class="sp"></span><button class="iconbtn" data-close>Close</button></div>
+  ${gallery.length?`<div class="gallery">${gallery.map((im,i)=>`<figure><img src="${esc(im.image)}" alt="${esc(p.name)}, photo by ${esc(im.credit)}" data-lb="${i}"><figcaption>${esc(im.displayLabel||im.kind||'Photo')} · <a href="${esc(im.page)}" target="_blank" rel="noopener">${esc(im.credit)}</a>${im.platform==='TikTok'?' · video frame; prices shown may be old':''}${im.warning?` · ${esc(im.warning)}`:''}</figcaption></figure>`).join('')}</div>`:''}
+  <div class="body">
+    <h2>${esc(p.name)}</h2><div class="area">${esc(p.area)}</div>
+    <p class="why">${esc(p.why)}${cite(p.whySource||p.main)}</p>
+    ${p.chips?.length?`<div class="tags" style="margin-top:10px">${p.chips.map(([t,k])=>`<span class="tag">${esc(t)}${cite(k)}</span>`).join('')}</div>`:''}
+    <div class="sec"><h4>From the stay</h4><div class="go">
+      ${p.walk?`<a href="${esc(p.walk.route_url)}" target="_blank" rel="noopener"><small>Walk</small><b>${p.walk.minutes} min</b><small>${p.walk.km} km · route</small></a>`:''}
+      ${p.drive?`<a href="${esc(p.drive.route_url)}" target="_blank" rel="noopener"><small>Grab / drive, no traffic</small><b>${p.drive.minutes} min</b><small>${p.drive.km} km · route</small></a>`:''}
+    </div>${p.routeNote?`<p class="area" style="margin-top:6px">${esc(p.routeNote)}</p>`:''}</div>
+    ${p.hours?`<div class="sec"><h4>Hours</h4><p>${esc(p.hours)}</p></div>`:''}
+    ${p.note?`<div class="sec"><h4>Tip</h4><p>${esc(p.note)}${cite(p.noteSource)}</p></div>`:''}
+    ${p.against?.text?`<div class="sec"><h4>Heads-up</h4><div class="callout warn" style="margin:0">${esc(p.against.text)}${cite(p.against.source)}</div></div>`:''}
+    ${p.mediaNote?`<div class="sec"><p class="area">${esc(p.mediaNote)}${cite(p.mediaNoteSource)}</p></div>`:''}
+    ${areaById[p.area_id]?`<div class="sec"><h4>Same area: ${esc(areaById[p.area_id].name)}</h4><div class="nearby">${places.filter(o=>o.area_id===p.area_id&&o.id!==p.id).sort((a,b)=>a.name.localeCompare(b.name)).map(o=>`<button class="btn" data-nearby="${esc(o.id)}">${esc(o.name)}</button>`).join('')}</div></div>`:''}
+    ${(p.lists||[]).length?`<div class="sec"><h4>Saved on</h4><div class="tags">${p.lists.map(l=>`<span class="tag">★ ${esc(l)}</span>`).join('')}</div></div>`:''}
+    ${inDays.length?`<div class="sec"><h4>On your plan</h4><div class="tags">${inDays.map(d=>`<button class="btn" data-goday="${esc(d.id)}">${esc(d.short||d.title)} · ${esc(d.date||'')}</button>`).join('')}</div></div>`:''}
+    <div class="sec"><h4>Sources</h4><ol class="srcs">${keys.map(k=>`<li id="src-${n(k)}"><a href="${esc(source(k)[1])}" target="_blank" rel="noopener">${esc(source(k)[0])}</a></li>`).join('')}</ol></div>
+    <div class="btnrow">${p.pin_url?`<a class="btn primary" href="${esc(p.pin_url)}" target="_blank" rel="noopener">Google Maps</a>`:`<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener">Google Maps (coordinates)</a>`}</div>
+  </div>`;
+  const dlg=$('detail');
+  dlg.querySelectorAll('[data-lb]').forEach(img=>img.onclick=()=>openLightbox(gallery[+img.dataset.lb],p));
+  dlg.querySelectorAll('[data-nearby]').forEach(b=>b.onclick=()=>openPlace(b.dataset.nearby));
+  dlg.querySelectorAll('[data-goday]').forEach(b=>b.onclick=()=>{dlg.close();state.day=b.dataset.goday;show('plan');renderDayChips();renderDay()});
+  if(!dlg.open)dlg.showModal();
+  dlg.scrollTop=0;
+  history.replaceState(null,'',`#place/${encodeURIComponent(p.id)}`);
+}
+function openLightbox(im,p){
+  $('lb-img').src=im.image;$('lb-img').alt=`${p.name}, photo by ${im.credit}`;
+  $('lb-cap').innerHTML=`${esc(p.name)} · <a href="${esc(im.page)}" target="_blank" rel="noopener">${esc(im.credit)}</a>`;
+  $('lightbox').showModal();
+}
+
+/* wiring */
+function show(view){
+  document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-selected',b.dataset.view===view));
+  for(const v of['plan','places','map','notes'])$(`view-${v}`).hidden=v!==view;
+  window.scrollTo(0,0);
+}
+function wire(){
+  document.querySelector('nav.tabs').onclick=e=>{const b=e.target.closest('[data-view]');if(b)show(b.dataset.view)};
+  $('day-chips').onclick=e=>{const b=e.target.closest('[data-day]');if(!b)return;state.day=b.dataset.day;renderDayChips();renderDay()};
+  $('cat-chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;state.cat=b.dataset.cat;renderCatChips('cat-chips','cat');renderPlaces()};
+  $('map-chips').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;state.mapCat=b.dataset.cat;renderCatChips('map-chips','mapCat');renderMap()};
+  $('q').addEventListener('input',e=>{state.q=e.target.value.trim().toLowerCase();renderPlaces()});
+  $('sort').addEventListener('change',e=>{state.sort=e.target.value;renderPlaces()});
+  document.body.addEventListener('click',e=>{const o=e.target.closest('[data-open]');if(o)openPlace(o.dataset.open)});
+  $('map').addEventListener('keydown',e=>{const o=e.target.closest('[data-open]');if(o&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openPlace(o.dataset.open)}});
+  $('open-method').onclick=()=>$('method').showModal();
+  document.querySelectorAll('dialog').forEach(d=>{
+    d.addEventListener('click',e=>{if(e.target===d||e.target.closest('[data-close]'))d.close()});
+    d.addEventListener('close',()=>{if(d.id==='detail')history.replaceState(null,'',location.pathname)});
+  });
+}
+main();
+</script>
+</body>
+</html>

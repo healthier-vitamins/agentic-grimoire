@@ -1,0 +1,181 @@
+{
+  "trip": {
+    "city": "Saigon",
+    "title": "Example field guide",
+    "stay_area": "District 1",
+    "dates": "12–15 Mar 2027",
+    "checked": "20 Feb 2027, 09:00 SGT",
+    "notes": [
+      {
+        "heading": "Stay",
+        "text": "Check-in 12 Mar 2027 14:00 ICT · checkout 15 Mar 2027 12:00 ICT. Neighbourhood only; the address stays private.",
+        "source": "city"
+      }
+    ],
+    "private_notes": [
+      {
+        "heading": "Flights",
+        "text": "AB 123 SIN→SGN 12 Mar 2027 08:00 SGT (made-up example). Confirmation email linked below.",
+        "source": "flightEmail"
+      }
+    ]
+  },
+  "origin": {
+    "lat": 10.774,
+    "lon": 106.7038,
+    "source": "city"
+  },
+  "sources": {
+    "palace": [
+      "Palace · official",
+      "https://dinhdoclap.gov.vn/en/"
+    ],
+    "post": [
+      "VOV · architecture",
+      "https://english.vov.vn/en/travel/saigon-central-post-office-unique-architectural-complex-in-hcm-city-360356.vov"
+    ],
+    "market": [
+      "Visit HCMC",
+      "https://visithcmc.vn/vi/kham-pha-cho-ben-thanh-tphcm-tu-a-z-5-phut-doc/"
+    ],
+    "city": [
+      "Vietnam Tourism",
+      "https://vietnam.travel/place-to-go/southeastern-vietnam/ho-chi-minh-city/"
+    ],
+    "itinerary": [
+      "HCMC · official city walk",
+      "https://hello.hochiminhcity.gov.vn/en/itineraries/4c5d6c20-0319-45f8-8baf-bdf86311543d"
+    ],
+    "flightEmail": [
+      "Gmail · airline confirmation",
+      "https://mail.google.com/mail/u/0/#inbox/EXAMPLE"
+    ]
+  },
+  "places": [
+    {
+      "id": "market",
+      "name": "Bến Thành Market",
+      "cat": "Markets",
+      "area": "Lê Lợi · Bến Thành · District 1",
+      "lat": 10.7725301,
+      "lon": 106.6980365,
+      "pin_url": "https://www.openstreetmap.org/way/39514795",
+      "main": "market",
+      "why": "Browse handicrafts, souvenirs, fabrics and food stalls beneath the market’s clock tower.",
+      "chips": [
+        [
+          "Handicrafts",
+          "market"
+        ],
+        [
+          "Food stalls",
+          "market"
+        ]
+      ],
+      "note": "Visit HCMC advises agreeing prices before buying and asking stallholders before taking photographs.",
+      "noteSource": "market",
+      "sources": [
+        "market",
+        "city"
+      ],
+      "image": {
+        "image": null,
+        "credit": "Visit HCMC · tourism board",
+        "page": "https://visithcmc.vn/vi/kham-pha-cho-ben-thanh-tphcm-tu-a-z-5-phut-doc/"
+      },
+      "gallery": []
+    },
+    {
+      "id": "palace",
+      "name": "Independence Palace",
+      "cat": "Tourist attractions",
+      "area": "135 Nam Kỳ Khởi Nghĩa · Bến Thành",
+      "lat": 10.7770348,
+      "lon": 106.695488,
+      "pin_url": "https://www.openstreetmap.org/way/39598493",
+      "main": "palace",
+      "why": "Explore reception halls, former offices and a command bunker.",
+      "whySource": "itinerary",
+      "chips": [
+        [
+          "Command bunker",
+          "itinerary"
+        ],
+        [
+          "Architecture",
+          "palace"
+        ]
+      ],
+      "note": "The official city walk suggests arriving early to avoid crowds.",
+      "noteSource": "itinerary",
+      "sources": [
+        "palace",
+        "itinerary"
+      ],
+      "hours": "Listed daily 07:00–18:00 Vietnam time",
+      "image": {
+        "image": null,
+        "credit": "Independence Palace · official",
+        "page": "https://dinhdoclap.gov.vn/en/"
+      },
+      "gallery": [],
+      "against": {
+        "text": "Crowds build later in the day; the official city walk suggests arriving early.",
+        "source": "itinerary"
+      }
+    },
+    {
+      "id": "post",
+      "name": "Saigon Central Post Office",
+      "cat": "Tourist attractions",
+      "area": "2 Paris Commune Square",
+      "lat": 10.7799557,
+      "lon": 106.6999921,
+      "pin_url": "https://www.openstreetmap.org/way/39514793",
+      "main": "post",
+      "why": "Arched ceilings, historic wall maps and wooden counters give this post office its interior.",
+      "chips": [
+        [
+          "Arched ceiling",
+          "post"
+        ],
+        [
+          "Historic wall maps",
+          "post"
+        ]
+      ],
+      "note": "The city’s official heritage walk groups the cathedral and post office together.",
+      "noteSource": "itinerary",
+      "sources": [
+        "post",
+        "itinerary"
+      ],
+      "image": {
+        "image": null,
+        "credit": "VOV · 2017 archive",
+        "page": "https://english.vov.vn/en/travel/saigon-central-post-office-unique-architectural-complex-in-hcm-city-360356.vov"
+      },
+      "gallery": []
+    }
+  ],
+  "days": [
+    {
+      "id": "day-1",
+      "title": "Day 1 · Old Saigon",
+      "short": "Sat",
+      "date": "Sat 13 Mar 2027",
+      "stops": [
+        "market",
+        "palace",
+        "post"
+      ],
+      "times": [
+        "08:30",
+        "10:00",
+        "11:30"
+      ],
+      "note": "Follows the official city heritage walk: market in the morning, palace before the midday heat.",
+      "noteSource": "itinerary"
+    }
+  ]
+}
