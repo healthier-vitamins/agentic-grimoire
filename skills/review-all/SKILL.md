@@ -10,14 +10,26 @@ Run the reviews below on one shared diff and report each one's findings. This is
 ## 1. Pin the diff
 
 - Fixed point: the argument, else the repo's default branch: `git symbolic-ref --short refs/remotes/origin/HEAD` (for example `origin/development`), else whichever of `main` or `master` exists (`git rev-parse --verify --quiet <branch>`). When none resolves, ask the user for the fixed point.
-- Diff command: `git diff $(git merge-base <fixed point> HEAD)`. It compares the merge-base to the working tree, so uncommitted work counts. Pass this exact command to every reviewer in place of its own default.
+- Diff file: write the diff once, then give every reviewer that file in place of its own default, so all of them review the same changes. It runs from the merge-base to the working tree, so uncommitted work and new untracked files count; ignored files stay out. `git diff --no-index` exits 1 when it finds a difference, so only a higher exit status is an error.
+
+  ```bash
+  base=$(git merge-base <fixed point> HEAD)
+  review_diff=<scratch folder>/review-all.diff
+  git diff "$base" > "$review_diff"
+  git ls-files --others --exclude-standard -z | while IFS= read -r -d '' file; do
+    git diff --no-index -- /dev/null "$file" >> "$review_diff" || [ $? -eq 1 ] || echo "could not diff $file" >&2
+  done
+  ```
+
 - Spec: the repo's plan file (`PLAN.md`, or the spec the commits name), if one exists.
 
-**Done when:** the fixed point resolves, the diff is non-empty, and you hold the diff command, `git diff --stat` and the spec path.
+When the diff file is empty, report "No changes to review" and stop.
+
+**Done when:** the fixed point resolves, and you hold the diff file's path, the list of changed files in it (`grep '^diff --git' "$review_diff"`) and the spec path, or you reported that there are no changes.
 
 ## 2. Run the reviewers
 
-Invoke the first three with the Skill tool, one after another, giving each the diff command:
+Invoke the first three with the Skill tool, one after another, giving each the diff file:
 
 1. `code-review`: pass the fixed point and the spec path.
 2. `ponytail:ponytail-review`.
