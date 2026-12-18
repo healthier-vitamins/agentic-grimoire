@@ -22,7 +22,23 @@ Always open the cited links to confirm they are indeed relevant. If you don't un
 
 Skills come in two groups. **Engineering** is the default; **Personal** is fully optional. `storm` is [work in progress](#work-in-progress) and cannot be installed.
 
-Install the engineering skills into the central store and symlink them into Claude Code and Codex:
+Install one way only, or every skill shows up twice.
+
+**As a plugin.** Skills are namespaced, for example `/engineering:keystone`. In Claude Code the plugin also brings the `researcher`, `executor` and `Explore` agents.
+
+```sh
+# Claude Code
+claude plugin marketplace add healthier-vitamins/agentic-grimoire
+claude plugin install engineering@agentic-grimoire
+
+# Codex
+codex plugin marketplace add healthier-vitamins/agentic-grimoire
+codex plugin add engineering@agentic-grimoire
+```
+
+For the personal skills, install `personal@agentic-grimoire` the same way.
+
+**As loose skills.** This puts the engineering skills in the central store and symlinks them into Claude Code and Codex:
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \

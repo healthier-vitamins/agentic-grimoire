@@ -8,8 +8,9 @@ implementation detail.
 - **Skill** — a self-contained agent capability (a `SKILL.md` and its supporting files) that
   an agent can invoke. This repo's `skills/` directory is the source of the ones it publishes.
 
-- **Store** — the single canonical location holding one real copy of each installed skill,
-  at `~/.agents/skills/`. Owned by the `npx skills` CLI. Everything else points *into* it.
+- **Store** — the single canonical location holding one real copy of each loosely installed
+  skill, at `~/.agents/skills/`. Owned by the `npx skills` CLI. Everything else points *into* it.
+  A plugin install does not use the store; each agent keeps its own plugin cache.
 
 - **Memory file** — an agent's top-level instruction file: `~/.claude/CLAUDE.md` for Claude
   Code, `~/.codex/AGENTS.md` for Codex. Holds both the user's own content and the guideline block.
