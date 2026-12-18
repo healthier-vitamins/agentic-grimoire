@@ -55,10 +55,10 @@ main session runs:
 
 ## Keystone
 
-Read `~/.claude/skills/keystone/SKILL.md` before implementing non-trivial logic, structuring
-a module, or judging whether existing code reads well — it carries the reading standard all
-code is written to. React components, pages, and features also take
-`~/.claude/skills/keystone-react/SKILL.md`.
+Read the `keystone` skill's `SKILL.md`, at the path your skill list shows (it may be listed as
+`engineering:keystone`), before implementing non-trivial logic, structuring a module, or judging
+whether existing code reads well — it carries the reading standard all code is written to. React
+components, pages, and features also take the `keystone-react` skill.
 
 ## 1. Think Before Coding
 
