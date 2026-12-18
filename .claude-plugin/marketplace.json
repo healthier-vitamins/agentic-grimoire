@@ -4,7 +4,7 @@
   "description": "Skills for grounded learning and clean code, plus optional personal ones.",
   "plugins": [
     {
-      "name": "engineering",
+      "name": "grimoire",
       "description": "Skills for learning, deciding, writing and shipping code.",
       "source": "./",
       "strict": false,

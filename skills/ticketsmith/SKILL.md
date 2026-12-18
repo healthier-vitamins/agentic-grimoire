@@ -43,7 +43,7 @@ Check for two skills:
 - **`grilling`** (Matt Pocock's), which runs the Step 4 interview. It ships in the
   `mattpocock-skills` plugin and may be listed as `mattpocock-skills:grilling`.
 - **`scribe`** (this repo's), which sets the ticket's prose. Look in your skill list, where
-  the plugin install shows it as `engineering:scribe`, then in `~/.claude/skills/scribe/`
+  the plugin install shows it as `grimoire:scribe`, then in `~/.claude/skills/scribe/`
   (Claude Code), `~/.agents/skills/scribe/` (Codex), or the active profile's `skills/scribe/`. Record the absolute path of its directory for Step 5.
 
 For each one missing, show the user its install command and **ask before running it**. It
