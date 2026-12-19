@@ -45,6 +45,9 @@ This replaces the model-named `Co-Authored-By` line and the `Claude-Session` ses
 trailer the harness suggests — add neither.
 (Codex has no default co-author trailer, so it attaches nothing — that is expected.)
 
+Under `/poteto-mode`, skip the playbooks' commit, rebase, `/deslop` and Opening a PR steps unless
+the user asks for them. Leave the work uncommitted for `/watermark`, which commits to main.
+
 ## Model Selection
 
 For cost efficiency without quality loss, use the `opusplan` alias (`/model opusplan`):
@@ -135,6 +138,8 @@ or judging whether existing code reads well — it carries the reading standard 
 written to. React components, pages, and features take `keystone-react` on top of it.
 Size rules decide how much code there is; Keystone decides how it reads. When they pull apart,
 cut lines and keep Keystone's plain loops, full names, and worked-example docstrings.
+Comment Sicko (poteto's `no-comments` step) keeps keystone's worked-example docstrings, its
+unit notes on named constants, and ponytail's `shortcut:` comments: they count as contract docs.
 
 ## 1. Think Before Coding
 
@@ -192,6 +197,8 @@ finding raises a new question, check that too, until each lead ends in a fact or
 - Hand the user only what is theirs: their decisions, and the actions the guardrails reserve
   for them (sending, submitting, buying, changing settings, logins, 2FA, CAPTCHAs). Ask, then
   keep working on the rest.
+- `/poteto-mode`'s Autonomy ("external actions proceed without asking") never covers messages,
+  forms, bookings or purchases on the user's accounts. Those stay drafts for the user.
 
 ## Plain Language
 

@@ -42,7 +42,7 @@ For the personal skills, install `personal@agentic-grimoire` the same way.
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s charrette chat-id codemap codetrail codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
+  -s charrette chat-id codemap codetrail codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook tally ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -133,7 +133,6 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 | keystone | Clean code pedagogy. GoF patterns, functions over inline code, OOP. To be applied for all types of code. |
 | keystone-react | Same idea as `keystone`, but for React only. Decomposed components, context over prop-drilling, co-located CSS. |
 | review-all | Runs Matt Pocock's `code-review`, `ponytail-review`, `security-review` when the diff crosses a trust boundary, and a conventions audit (race conditions, idempotency, retry jitter, etc) on one diff (uncommitted work and new files included), in one command. Reports only; offers `receiving-code-review` for the fixes. |
-| skillsmith | Create a new skill or audit an existing one, attempted Matt Pocock philosophies. |
 | ticketsmith | Draft a Jira ticket template from a description or the codebase: a short explanation of the work, an item table, and one sub-task per item. Interviews you in rounds with Matt Pocock's `grilling`, writes in `scribe` style (prompts to install either if missing). |
 | tally | Counts every item in one scope, across all your chats, into one table: Done, In progress, Planned, To do, Dropped, each with its evidence. Saves it to `.tally/<scope>.md` (git-ignored) so the next chat updates the same rows. **Use to see where the work stands.** |
 | dry-run | Explains what is about to be built, in plain words with a worked example, and waits for your go-ahead. Stops early when a dry run is the wrong tool. Ends by listing anything that changed since the briefing. |
@@ -198,7 +197,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 - Jira ticket: `ticketsmith`
 
 **Authoring skills**
-- Attempted Matt Pocock's philosophies on writing skills: `skillsmith`
+- Write or audit a skill: `mattpocock-skills:writing-for-agents`, or pstack's Authoring a skill playbook under `/poteto-mode`
 
 **Plain language**
 - Write or cut prose for one reader, in your own voice: `scribe`

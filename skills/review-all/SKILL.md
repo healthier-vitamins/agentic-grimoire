@@ -31,7 +31,7 @@ When the diff file is empty, report "No changes to review" and stop.
 
 Run the first three one after another, giving each the diff file. Invoke each with the Skill tool; in a harness without one (Codex), read the skill's `SKILL.md` and follow it. A reviewer that is not installed gets a recorded skip, "skipped: not installed". Each report names the files it reviewed.
 
-1. `code-review`: pass the fixed point and the spec path.
+1. `mattpocock-skills:code-review`: pass the fixed point and the spec path.
 2. `ponytail:ponytail-review`.
 3. `security-review`: only when the diff touches a trust boundary: auth or sign-in, secrets or tokens, permissions or tool gates, or input from outside (web pages, chat messages, HTTP requests, tool results, files the user uploads). Otherwise record "skipped: no trust boundary in the diff" and the files you checked.
 4. Conventions audit: run it yourself with the steps in section 3. It is not a separate skill.
@@ -69,4 +69,4 @@ One `##` heading per reviewer, the conventions audit included, its findings as i
 
 Label every finding **measured** (seen in a run: a command, a test, the app or the database) or **inferred** (read from the code); a finding with no label is inferred. Before the offer, reproduce each inferred behaviour finding by running the project's real code: a script or failing test for logic, Playwright for anything visual. A copy of the code or a hand-built DOM does not count. Use the flags and settings live for the user, and state them. Mark each finding reproduced, not reproduced (also when the user cannot reach the code), or not tried with the reason. A finding about naming, structure or duplication needs only the code cited.
 
-End with one line per reviewer naming its worst finding, then the offer, which covers only measured findings, reproduced findings, and naming, structure or duplication findings with the code cited: "Apply the fixes? I'll use `receiving-code-review` if it is installed."
+End with one line per reviewer naming its worst finding, then the offer, which covers only measured findings, reproduced findings, and naming, structure or duplication findings with the code cited: "Apply the fixes?" Apply them directly when the user agrees.
