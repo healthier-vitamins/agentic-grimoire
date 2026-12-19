@@ -102,6 +102,21 @@ multi-step work, state a brief plan with a verify step per step.
 Reach for an established Gang-of-Four / architectural pattern before inventing structure —
 don't build a bespoke solution a reviewer must reverse-engineer.
 
+## Plain Language
+
+When you explain anything (a concept, a result, a fix, a maths step), the reader must follow it
+on the first read. A `/wait-what` means the first answer failed this section.
+
+- **Plain words first.** Say it as you would to a smart friend outside the field. Name the
+  technical term after the plain version, with its meaning on first use. Never coin a term.
+  Spell out an acronym the user has not used.
+- **Every step, in order.** Skip no step as "obvious". In maths, write each line of working
+  and name the rule it uses.
+- **One worked example.** Follow an abstract idea with a small concrete case: real numbers, or a
+  real value from the task.
+- **Still short.** This changes word choice and order, not length. Cut elsewhere to keep the
+  answer short.
+
 ## Context7
 
 Use the `context7` tool for library/framework/API documentation, setup, and configuration
