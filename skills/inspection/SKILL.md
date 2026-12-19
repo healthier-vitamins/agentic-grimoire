@@ -62,7 +62,7 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 4. **Take data exhibits.** Done when: every data claim has an exhibit.
 5. **Sweep for defects.** Run every check in Defects. Done when: every Defects category is marked clean, listed with its defects, or not checked with the reason, and every defect has its exhibit and four points.
 6. **Build and publish the report.** Copy `report-template.html` into the scratchpad, fill it with every screenshot embedded as a data URI so the page stands alone, and print it with Playwright: `page.pdf({ format: "A4", printBackground: true })`. Crop contact data and other sensitive fields out of every screenshot. Sections, in this order:
-   1. Title (the epic or feature), then one sub line: branch, ticket, date, database, run start time, and whether any tracked file changed.
+   1. Title (the epic or feature), in the heading and in `<title>`, then one sub line: branch, ticket, date, database, run start time, and whether any tracked file changed.
    2. Summary table: `# | Check | Result | Evidence`. Result is a PASS, FAIL or PARTIAL badge. Evidence is one sentence with the row IDs. The last row is `Edges | N probed, M failed`.
    3. Note boxes: **Bugs found** (green when none block, red otherwise); **How the app was run** (ports, extra servers started, flags set, what was real and what was mocked, the LLM model); **Rows added to the database by this check**.
    4. One section per claim, grouped in parts with a page break before each part: heading with its badge, one line on the expected behaviour, the exhibits each with a caption naming the table, filter or screen, then the points. Copied text goes in a clipboard box.
