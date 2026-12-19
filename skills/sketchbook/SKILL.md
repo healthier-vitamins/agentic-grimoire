@@ -68,6 +68,7 @@ Every draft:
 - **The core job works by clicking**, from the landing view, with the primary action on screen at both widths. Edit in place where the job is editing. Offer undo instead of confirm dialogs.
 - **Real nouns**: use the user's own entities, labels and plausible counts from the brief. Include one record with an overlong name and one empty state that names the next action.
 - **UX rules** come from the `ui-ux-pro-max` skill. Run its search for the product type with `--domain product`, then for the core job with `--domain ux`, and apply every rule that hits. Charts follow `dataviz`.
+- **Straight accent stripes**: a coloured stripe along one side of a rounded box keeps a straight inner edge, and the box keeps its radius. A one-sided `border` or an inset `box-shadow` bends around the corners, so draw the stripe as a background: `background: linear-gradient(<accent>, <accent>) left / 4px 100% no-repeat, <fill>`.
 - **Medium**:
   - A throwaway is published as an Artifact, following `artifact-design`.
   - An app goes in the repo's `mockups/` folder, one HTML file per direction, plus an `index.html` linking them.
@@ -80,7 +81,7 @@ Open every draft in a real browser (Playwright, or the Neko browser MCP) at 1280
 
 Then review each shot as a UX reviewer would. Go back through the `ui-ux-pro-max` rules from step 4 as a checklist, and check WCAG AA text contrast (4.5:1, 3:1 for large text) and tap targets of at least 44 px at 390 px.
 
-**Done when:** for every draft at both widths, the core job completed and the shot was viewed, with no clipped text, overlaps, horizontal scroll or dead controls, and no failed UX rule, contrast or tap target. Fix any failure and recheck it.
+**Done when:** for every draft at both widths, the core job completed and the shot was viewed, with no clipped text, overlaps, horizontal scroll, bent accent stripes or dead controls, and no failed UX rule, contrast or tap target. Fix any failure and recheck it.
 
 ## 6. Hand off
 
