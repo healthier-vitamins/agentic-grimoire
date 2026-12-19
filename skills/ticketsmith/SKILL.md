@@ -53,7 +53,7 @@ changes their global skill store:
 # grilling: Claude Code, then Codex
 claude plugin install mattpocock-skills@claude-plugins-official
 codex plugin add mattpocock-skills@openai-curated-remote
-# scribe
+# scribe: loose installs only, because the grimoire plugin already includes it
 npx skills add healthier-vitamins/agentic-grimoire -g -s scribe
 ```
 

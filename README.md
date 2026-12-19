@@ -123,7 +123,7 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 
 Claude Code's Bash sandbox blocks Codex's network. `codex exec` and `codex plugin` then fail with `Connection failed`, `Reconnecting... 5/5` and `workspace routing discovery failed`, and allowing hosts does not help. Exclude `codex` from the sandbox so Codex runs under its own sandbox instead.
 
-This lets every `codex` command run outside Claude Code's sandbox. Skip it if you want that sandbox around everything. A command must start with `codex` to match, so `cd dir && codex ...` and `codex ... | tail` stay sandboxed. Use `codex -C dir ...`. It applies from the next session.
+This lets every `codex` command run outside Claude Code's sandbox. Skip it if you want that sandbox around everything. A command must start with `codex` to match, so `cd dir && codex ...` and `codex ... | tail` stay sandboxed. Use `codex -C dir ...`. It applies straight away, with no restart.
 
 ```text
 In ~/.claude/settings.json, add "codex *" to sandbox.excludedCommands. Create the array if it is
