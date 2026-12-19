@@ -42,7 +42,7 @@ For the personal skills, install `personal@agentic-grimoire` the same way.
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s charrette chat-id codemap codetrail codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook tally ticketsmith watermark
+  -s charrette chat-id codemap codetrail codewalk compass dry-run inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -150,6 +150,7 @@ In ~/.claude/settings.json, delete "codex *" from sandbox.excludedCommands.
 | codetrail | Opens a recorded `codewalk` section as a guided VS Code trail in the browser, served to your phone over Tailscale: the same chapters as CodeTour steps, each note holding the recorded values, plus a debug configuration per run. Reply "ok" and it shuts the editor and the share down. Needs `code`, `tailscale` and `uv`. |
 | charrette | Brainstorms a goal, a problem or a plan into one solution. Frames the problem (goal, success signal, time budget), goes wide on concepts that differ, converges on three approaches and lets you pick, then scopes the features and risks. Writes a brief that `sketchbook` drafts from. |
 | sketchbook | Brainstorms and researches the best UI/UX for any scenario (a trip template, a wedding admin board, a CRM, a timetable) and hands back clickable drafts to compare. Ranks well-known patterns (table, kanban, week grid, itinerary, map...) against the workflow, studies real products when none fits, then routes: a pile of planning material (a chat export, sheets, notes) to interactive plan boards (overview, Gantt timeline, decision log, kanban, moodboard) where every picture and chart traces to the sources, marketing sites to `design-taste-frontend`, apps to three `huashu-design` directions. Checks every draft in a real browser against UX rules, contrast and tap targets. |
+| skillsmith | Create a new skill or audit an existing one, attempted Matt Pocock philosophies. |
 | keystone | Clean code pedagogy. GoF patterns, functions over inline code, OOP. To be applied for all types of code. |
 | keystone-react | Same idea as `keystone`, but for React only. Decomposed components, context over prop-drilling, co-located CSS. |
 | review-all | Runs Matt Pocock's `code-review`, `ponytail-review`, `security-review` when the diff crosses a trust boundary, and a conventions audit (race conditions, idempotency, retry jitter, etc) on one diff (uncommitted work and new files included), in one command. Reports only; offers `receiving-code-review` for the fixes. |
@@ -217,7 +218,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 - Jira ticket: `ticketsmith`
 
 **Authoring skills**
-- Write or audit a skill: `mattpocock-skills:writing-for-agents`, or pstack's Authoring a skill playbook under `/poteto-mode`
+- Attempted Matt Pocock's philosophies on writing skills: `skillsmith`
 
 **Plain language**
 - Write or cut prose for one reader, in your own voice: `scribe`
