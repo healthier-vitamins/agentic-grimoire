@@ -119,6 +119,26 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 
 **Editing the guidelines.** `guidelines/codex.md` mirrors `guidelines/claude.md`. Turn on the pre-commit hook once per clone with `git config core.hooksPath .githooks`. When you commit a change to `claude.md` without `codex.md`, the hook asks Codex to port it and stops the commit so you can review `git diff guidelines/codex.md`. For a Claude-only change, commit with `SKIP_CODEX_PORT=1`. Test the hook with `.githooks/pre-commit.test.sh`.
 
+### Optional: run Codex from Claude Code
+
+Claude Code's Bash sandbox blocks Codex's network. `codex exec` and `codex plugin` then fail with `Connection failed`, `Reconnecting... 5/5` and `workspace routing discovery failed`, and allowing hosts does not help. Exclude `codex` from the sandbox so Codex runs under its own sandbox instead.
+
+This lets every `codex` command run outside Claude Code's sandbox. Skip it if you want that sandbox around everything. A command must start with `codex` to match, so `cd dir && codex ...` and `codex ... | tail` stay sandboxed. Use `codex -C dir ...`. It applies from the next session.
+
+```text
+In ~/.claude/settings.json, add "codex *" to sandbox.excludedCommands. Create the array if it is
+missing, and keep every other entry and key unchanged.
+```
+
+<details>
+<summary>Remove</summary>
+
+```text
+In ~/.claude/settings.json, delete "codex *" from sandbox.excludedCommands.
+```
+
+</details>
+
 ## Engineering skills
 
 | Skill | What it does |
