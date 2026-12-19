@@ -140,6 +140,10 @@ Size rules decide how much code there is; Keystone decides how it reads. When th
 cut lines and keep Keystone's plain loops, full names, and worked-example docstrings.
 Comment Sicko (poteto's `no-comments` step) keeps keystone's worked-example docstrings, its
 unit notes on named constants, and ponytail's `shortcut:` comments: they count as contract docs.
+A worked example that states an input and its output must run in the test suite, or it dies:
+a doctest where the language has one (Python, Rust, Elixir; Go's `ExampleX`), otherwise a test
+next to the code that the docstring names. A `shortcut:` comment survives only when it names
+its limit and when to upgrade.
 
 ## 1. Think Before Coding
 

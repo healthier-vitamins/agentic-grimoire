@@ -192,6 +192,19 @@ buses named by colour. Real identifiers belong only in a shape example like the 
 where they show the format. An ASCII drawing carries what a sentence cannot: a loop route,
 a funnel of filters.
 
+An example that states an input and its output is a claim, so the test suite runs it, and a
+change that breaks the claim fails the tests instead of leaving a lying comment. Write it as a
+doctest where the language runs them (Python `>>>`, Rust `///` code blocks, Elixir `iex>`, Go's
+`ExampleX` with `// Output:`). Elsewhere (TypeScript, Java) put it in a test next to the code and
+name that test in the docstring:
+
+```ts
+/** Example: a 90-minute walk gives legs [30, 30, 30].
+ *  Checked by test "splits a 90-minute walk into 3 legs" in walk.test.ts. */
+```
+
+A shape-only example or a drawing states no output, so it needs no test.
+
 The docstring also names what the function deliberately leaves out, and why ("the
 destination is not compared, because …"). An absent check is invisible in the code, and it
 is the first thing a reviewer asks about.
@@ -208,7 +221,7 @@ Every one of these holds for the code just written:
 - Every nested, negated, or `any()`-wrapped comprehension and every non-trivial sort key is
   a loop, and every meaningful number is a named constant carrying its unit.
 - Every function over a structured value shows a worked example and names the checks it
-  leaves out.
+  leaves out, and every example that states an output runs in the test suite.
 - Every new file's folder was stated as a claim, on the tree's existing axis, and the user
   was told which existing file was considered and why it does not fit.
 - Every pattern introducing runtime dispatch has ≥3 variants and a literal table.
