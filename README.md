@@ -160,7 +160,7 @@ In ~/.claude/settings.json, delete "codex *" from sandbox.excludedCommands.
 | inspection | Proves finished work against the real app and database. One exhibit per claim (screenshots, and database rows with the query, readable references and an Expected column), then every bug, error, failing test and unexpected row the run found, each with its cause and a prompt for a new chat. Publishes one report as an artifact, and prints it to PDF. |
 | watermark | Turn uncommitted work into clean atomic conventional commits for user to review code easily. Never pushes. |
 | scribe | Write for one reader, in plain linked sentences. Mechanism over concept, length borrowed from the document, and a cleanup pass against AI tells. |
-| chat-id | Print the current Claude Code chat's session ID. |
+| chat-id | Print the current Codex or Claude Code chat's session ID. |
 
 ## Personal skills
 
