@@ -50,10 +50,11 @@ the user asks for them. Leave the work uncommitted for `/watermark`, which commi
 
 ## Model Selection
 
-For cost efficiency without quality loss, use the `opusplan` alias (`/model opusplan`):
-Opus plans and reviews, then auto-switches to Sonnet for execution within the same session.
-Keep planning and final review on the top model and let Sonnet handle mechanical execution.
-Do not downgrade further (e.g. Haiku) for non-trivial work — failed loops cost more than they save.
+Run the main session on Opus (`/model opus`) and keep it there: it orchestrates, plans and
+reviews. Do not use the `opusplan` alias. It runs Opus only in plan mode and Sonnet for
+everything else, so review and any work outside plan mode drop to Sonnet. The cost win comes
+from delegating mechanical work to subagents, not from a weaker main model. Do not downgrade
+the main session for non-trivial work — failed loops cost more than they save.
 
 Route subagents by difficulty — each agent's own `model` sets its cost, whatever model the
 main session runs:
