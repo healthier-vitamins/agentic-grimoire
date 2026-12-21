@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs tools/analyze_web_logs.py on Python 3.11+ (see gate/run).
+root=$(cd "$(dirname "$0")/.." && pwd)
+SCOUT_STRICT=1 exec "$root/gate/run" "$root/tools/analyze_web_logs.py" "$@"

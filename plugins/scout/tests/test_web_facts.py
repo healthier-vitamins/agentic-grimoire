@@ -1,0 +1,336 @@
+"""Tests for tools/web_facts.py discovery. Run from the plugin folder: uvx --python 3.12 pytest tests"""
+
+import doctest
+import importlib.machinery
+import importlib.util
+import json
+import threading
+from pathlib import Path
+
+import pytest
+
+WEB_FACTS_PATH = Path(__file__).resolve().parent.parent / "tools" / "web_facts.py"
+loader = importlib.machinery.SourceFileLoader("web_facts", str(WEB_FACTS_PATH))
+web_facts = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader("web_facts", loader)
+)
+loader.exec_module(web_facts)
+
+QUERIES = ["kopi review", "kopi complaints"]
+HITS = {
+    "yours": {
+        "kopi review": [
+            {
+                "title": "Kopi guide",
+                "url": "https://www.kopi.sg/guide?utm_source=x",
+                "snippet": "local snippet",
+            },
+            {"title": "Only local", "url": "https://local.example/a", "snippet": ""},
+        ],
+        "kopi complaints": [
+            {"title": "Gripes", "url": "https://gripes.example/k", "snippet": "bad"}
+        ],
+    },
+    "claude": {
+        "kopi review": [
+            {"title": "Only claude", "url": "https://claude.example/n"},
+            {"title": "Kopi Guide!", "url": "https://kopi.sg/guide"},
+        ],
+        "kopi complaints": [{"title": "Gripes", "url": "https://gripes.example/k"}],
+    },
+    "codex": {
+        "kopi review": [
+            {
+                "title": "Kopi guide",
+                "url": "https://kopi.sg/guide?highlight=kopi",
+                "snippet": "c",
+            }
+        ],
+        "kopi complaints": [
+            {"title": "Only codex", "url": "https://codex.example/c", "snippet": ""}
+        ],
+    },
+}
+ITEM = {"id": "kopi", "queries": QUERIES, "ask": "how is it"}
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path):
+    """Runs research_item with fake searches and returns (report, the one web-log record)."""
+    monkeypatch.setattr(web_facts, "NATIVE_CACHE", tmp_path / "native")
+    logged = []
+    started = {"claude": threading.Event(), "codex": threading.Event()}
+    monkeypatch.setattr(web_facts.web_gate, "_write_log", logged.append)
+    monkeypatch.setattr(web_facts.web_gate, "_neko_sites", list)
+    monkeypatch.setattr(web_facts, "read_page", lambda url: ("page text " * 30, None))
+    monkeypatch.setattr(
+        web_facts, "extract_answer", lambda ask, results, pages: {"answer": "ok"}
+    )
+    monkeypatch.setattr(web_facts, "native_unavailable", lambda name: None)
+
+    def google(query):
+        assert all(event.wait(5) for event in started.values()), (
+            "native searches should already be running"
+        )
+        return HITS["yours"][query], None
+
+    def searxng(query):
+        raise AssertionError("SearXNG runs only when Google in Neko is off")
+
+    def native(name):
+        def fake(query):
+            started[name].set()
+            return HITS[name][query]
+
+        return fake
+
+    searches = {"claude": native("claude"), "codex": native("codex")}
+    monkeypatch.setattr(web_facts, "NATIVE_SEARCHES", searches)
+    monkeypatch.setattr(web_facts, "google_search", google)
+    monkeypatch.setattr(web_facts, "search", searxng)
+
+    def go(item=ITEM, native_off=None, **overrides):
+        """overrides: google_search=..., search=..., claude=..., codex=..., native_unavailable=..."""
+        for name, fake in overrides.items():
+            if name in searches:
+                searches[name] = fake
+            else:
+                monkeypatch.setattr(web_facts, name, fake)
+        if native_off or overrides:
+            for event in started.values():
+                event.set()  # these cases don't all run the started-flag fakes
+        report = web_facts.research_item(item, 2, native_off)
+        return report, logged[-1]
+
+    return go
+
+
+def statuses(report):
+    return {
+        name: state["status"]
+        for name, state in report["discovery"]["providers"].items()
+    }
+
+
+def test_docstring_examples():
+    assert doctest.testmod(web_facts).failed == 0
+
+
+def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
+    report, _ = run()
+    results = {r["url"]: r for r in report["discovery"]["results"]}
+    assert list(results) == [
+        "https://www.kopi.sg/guide?utm_source=x",
+        "https://claude.example/n",
+        "https://gripes.example/k",
+        "https://codex.example/c",
+        "https://local.example/a",
+    ]
+    guide = results["https://www.kopi.sg/guide?utm_source=x"]
+    assert guide["found_by"] == ["yours", "codex", "claude"]
+    assert [(h["provider"], h["rank"], h["url"]) for h in guide["hits"]] == [
+        ("yours", 1, "https://www.kopi.sg/guide?utm_source=x"),
+        ("codex", 1, "https://kopi.sg/guide?highlight=kopi"),
+        ("claude", 2, "https://kopi.sg/guide"),
+    ]
+    assert web_facts.coverage(report["discovery"]) == {
+        "yours": {"pages": 3, "only_here": 1, "missed": 2},
+        "claude": {"pages": 3, "only_here": 1, "missed": 2},
+        "codex": {"pages": 2, "only_here": 1, "missed": 3},
+    }
+    assert report["read_found_by"]["https://claude.example/n"] == ["claude"]
+    assert statuses(report) == {"yours": "ok", "claude": "ok", "codex": "ok"}
+
+
+def test_chart_shows_each_search_rank_and_verdicts(run):
+    report, _ = run()
+    chart = web_facts.comparison_chart(report["discovery"])
+    assert "| # | Page | Yours | Claude | Codex |" in chart
+    assert (
+        "| 1 | [Kopi guide](https://www.kopi.sg/guide?utm_source=x) | 1 | 2 | 1 |"
+        in chart
+    )
+    assert "| 4 | [Only codex](https://codex.example/c) | · | · | 1 |" in chart
+    assert "- **Codex**: 2 pages, 1 only here, missed 3." in chart
+    assert "- **All working searches agree on** 1 of 5 pages." in chart
+
+
+def test_native_switched_off_keeps_local_results_and_reading_order(run):
+    report, record = run(native_off="--no-native")
+    assert [r["found_by"] for r in report["discovery"]["results"]] == [["yours"]] * 3
+    assert statuses(report) == {
+        "yours": "ok",
+        "claude": "unavailable",
+        "codex": "unavailable",
+    }
+    assert report["pages_read"] == [
+        "https://www.kopi.sg/guide?utm_source=x",
+        "https://gripes.example/k",
+    ]
+    assert record["providers"]["codex"]["queries"][0]["reason"] == "--no-native"
+
+
+def test_missing_cli_marks_only_that_search_unavailable(run):
+    report, _ = run(
+        native_unavailable=lambda name: (
+            "codex CLI not on PATH" if name == "codex" else None
+        )
+    )
+    assert statuses(report) == {"yours": "ok", "claude": "ok", "codex": "unavailable"}
+    assert (
+        "- **Codex**: unavailable (codex CLI not on PATH)."
+        in web_facts.comparison_chart(report["discovery"])
+    )
+
+
+def test_native_failure_is_recorded_and_other_hits_carry_on(run):
+    def broken(query):
+        raise RuntimeError(f"claude exited 1 while searching {query}")
+
+    report, record = run(
+        claude=broken, google_search=lambda q: (HITS["yours"][q], None)
+    )
+    assert statuses(report)["claude"] == "failed"
+    assert len(report["discovery"]["results"]) == 4
+    reason = record["providers"]["claude"]["queries"][0]["reason"]
+    assert "kopi review" not in reason and reason.startswith("failed: claude exited 1")
+
+
+def test_google_in_neko_answers_first(run):
+    report, _ = run()
+    tiers = [q["tier"] for q in report["discovery"]["providers"]["yours"]["queries"]]
+    assert tiers == ["neko", "neko"]
+    assert "- **Yours** via Google in Neko ×2: 3 pages" in web_facts.comparison_chart(
+        report["discovery"]
+    )
+
+
+def test_a_google_challenge_falls_back_to_searxng_for_the_rest_of_the_run(run):
+    google_calls, searxng_calls = [], []
+    challenged = lambda q: (
+        google_calls.append(q) or ([], "showed a challenge (tab left open in Neko)")
+    )
+    searxng = lambda q: searxng_calls.append(q) or (HITS["yours"][q], None)
+    report, record = run(google_search=challenged, search=searxng)
+    assert google_calls == ["kopi review"] and searxng_calls == QUERIES
+    yours = report["discovery"]["providers"]["yours"]
+    assert yours["status"] == "ok" and [q["tier"] for q in yours["queries"]] == [
+        "searxng",
+        "searxng",
+    ]
+    assert (
+        yours["queries"][0]["reason"]
+        == "Google in Neko showed a challenge (tab left open in Neko)"
+    )
+    assert record["providers"]["yours"]["queries"][0]["tier"] == "searxng"
+    chart = web_facts.comparison_chart(report["discovery"])
+    assert (
+        "- **Yours** via SearXNG ×2 (Google in Neko showed a challenge (tab left open in Neko)): 3 pages"
+        in chart
+    )
+
+
+def test_both_of_your_tiers_failing_keeps_native_results(run):
+    report, record = run(
+        google_search=lambda q: ([], "fetch failed: Neko unreachable"),
+        search=lambda q: ([], "fetch failed: refused"),
+    )
+    assert statuses(report)["yours"] == "failed"
+    assert all("yours" not in r["found_by"] for r in report["discovery"]["results"])
+    assert record["coverage"]["yours"] == {"pages": 0, "only_here": 0, "missed": 4}
+
+
+def test_private_queries_and_opted_out_items_skip_native(run):
+    item = {"id": "p", "queries": ["kopi review", "call +65 9123 4567"], "ask": "?"}
+    calls = []
+    record_call = lambda q: calls.append(q) or []
+    report, _ = run(
+        item=item,
+        google_search=lambda q: ([], None),
+        claude=record_call,
+        codex=record_call,
+    )
+    assert calls == ["kopi review", "kopi review"]
+    claude = report["discovery"]["providers"]["claude"]
+    assert claude["status"] == "partial" and claude["queries"][1]["status"] == "skipped"
+    report, _ = run(
+        item={**item, "native": False},
+        google_search=lambda q: ([], None),
+        claude=lambda q: 1 / 0,
+    )
+    assert statuses(report)["claude"] == "skipped"
+
+
+def test_log_line_holds_the_mapping_without_query_text_or_url_queries(run):
+    _, record = run()
+    text = json.dumps(record)
+    assert record["event"] == "SearchUnion" and record["mode"] == "items"
+    assert (
+        "kopi review" not in text
+        and "utm_source" not in text
+        and "highlight" not in text
+        and '"kopi"' not in text
+    )
+    guide = record["results"][0]
+    assert guide["url"] == "https://www.kopi.sg/guide" and guide["read"] is True
+    assert [rank[0::2] for rank in guide["ranks"]] == [
+        ["yours", 1],
+        ["codex", 1],
+        ["claude", 2],
+    ]
+    assert record["dedup"][0]["rule"] == "same after normalising"
+
+
+def test_native_stream_errors_are_failures():
+    error = json.dumps(
+        {
+            "type": "user",
+            "message": {
+                "content": [
+                    {"type": "tool_result", "is_error": True, "content": "rate limited"}
+                ]
+            },
+        }
+    )
+    with pytest.raises(RuntimeError, match="rate limited"):
+        web_facts.parse_claude_stream(error)
+    with pytest.raises(RuntimeError, match="no WebSearch call"):
+        web_facts.parse_claude_stream(json.dumps({"type": "result"}))
+    with pytest.raises(RuntimeError, match="turn.failed"):
+        web_facts.parse_codex_stream(
+            json.dumps({"type": "turn.failed", "error": {"message": "quota"}})
+        )
+    with pytest.raises(RuntimeError, match="no web search call"):
+        web_facts.parse_codex_stream(json.dumps({"type": "turn.completed"}))
+
+
+def test_a_repeat_native_search_within_a_day_comes_from_the_cache(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(web_facts, "NATIVE_CACHE", tmp_path)
+    calls = []
+
+    def fake(query):
+        calls.append(query)
+        return [{"title": "Kopi", "url": "https://kopi.sg/"}]
+
+    monkeypatch.setattr(web_facts, "NATIVE_SEARCHES", {"claude": fake})
+    assert web_facts.cached_native("claude", "kopi", live=False) == (
+        [{"title": "Kopi", "url": "https://kopi.sg/"}],
+        None,
+    )
+    hits, age_hours = web_facts.cached_native("claude", "kopi", live=False)
+    assert hits[0]["url"] == "https://kopi.sg/" and age_hours < 1 and calls == ["kopi"]
+    web_facts.cached_native("claude", "kopi", live=True)
+    assert calls == ["kopi", "kopi"]
+
+
+def test_no_compare_and_the_config_switch_turn_native_search_off(monkeypatch):
+    assert (
+        web_facts.native_switch(["web-facts", "--compare", "q", "--no-compare"])
+        == "--no-compare"
+    )
+    monkeypatch.setattr(
+        web_facts.web_gate, "_scout_setting", lambda section, key, default: False
+    )
+    assert "config.toml" in web_facts.native_switch(["web-facts", "--compare", "q"])

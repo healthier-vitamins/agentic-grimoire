@@ -1,0 +1,74 @@
+# Sites `scout setup signin` offers to sign in to in Neko. How to add one: README.md here.
+# Personal sites (a school or work portal) go in ~/.config/scout/signin.local.toml instead,
+# in the same format, so they never ship with the plugin. Shopee and Lazada point at their
+# Singapore sites; copy the block into your local file with your country's domain if you need it.
+
+[[site]]
+name = "Google"
+why = "Google search in Neko meets fewer challenges when signed in; also Maps and Scholar."
+login = "https://accounts.google.com/"
+check = "https://myaccount.google.com/"
+signed_out = "Sign in"
+
+[[site]]
+name = "Microsoft"
+why = "Outlook, OneDrive and work or school single sign-on pages."
+login = "https://login.microsoftonline.com/"
+check = "https://myaccount.microsoft.com/"
+signed_out = "Sign in"
+
+[[site]]
+name = "GitHub"
+why = "Private repositories, issues and higher rate limits."
+login = "https://github.com/login"
+check = "https://github.com/settings/profile"
+signed_out = "Sign in to GitHub"
+
+[[site]]
+name = "Reddit"
+why = "Threads that ask signed-out readers to log in, and fewer blocks."
+login = "https://www.reddit.com/login/"
+check = "https://www.reddit.com/settings/"
+signed_out = "Log In"
+
+[[site]]
+name = "Instagram"
+why = "Instagram shows posts only to signed-in readers."
+login = "https://www.instagram.com/accounts/login/"
+check = "https://www.instagram.com/accounts/edit/"
+signed_out = "Log in"
+
+[[site]]
+name = "TikTok"
+why = "Search and comments on TikTok work better signed in."
+login = "https://www.tiktok.com/login"
+check = "https://www.tiktok.com/setting"
+signed_out = "Log in"
+
+[[site]]
+name = "Klook"
+why = "Member prices and booking details for tours and tickets."
+login = "https://www.klook.com/login/"
+check = "https://www.klook.com/account/"
+signed_out = "Log in"
+
+[[site]]
+name = "Shopee"
+why = "Shopee hides prices and listings behind sign-in in some regions."
+login = "https://shopee.sg/buyer/login"
+check = "https://shopee.sg/user/account/profile"
+signed_out = "Log In"
+
+[[site]]
+name = "Lazada"
+why = "Listings, vouchers and seller details on Lazada."
+login = "https://member.lazada.sg/user/login"
+check = "https://member.lazada.sg/user/profile"
+signed_out = "Login"
+
+[[site]]
+name = "Booking.com"
+why = "Member (Genius) prices and saved stays."
+login = "https://account.booking.com/sign-in"
+check = "https://account.booking.com/mysettings"
+signed_out = "Sign in"

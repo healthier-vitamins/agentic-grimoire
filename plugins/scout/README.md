@@ -1,0 +1,82 @@
+# Scout
+
+A local web search stack for Claude Code and Codex. Install and configuration are in the main
+README's [Scout section](../../README.md#scout-your-own-web-search); this file covers how scout
+works and how to change it.
+
+## What runs where
+
+| Piece | What it does | Where |
+|---|---|---|
+| Neko | Google Chrome in a container, which agents drive over DevTools and you watch or take over in the viewer | `stack/compose.yaml`, `stack/neko/` |
+| SearXNG | Metasearch, the fallback when Google in Neko is down or shows a challenge | `stack/compose.yaml`, `stack/searxng-settings.yml` |
+| Crawl4AI | Reads a page into clean Markdown | `stack/compose.yaml` |
+| The gate | A hook before and after every web call: paces calls, serves fresh copies from the cache, rests a site that showed a challenge, logs the call | `gate/web_gate.py`, wired by `hooks/hooks.json` (Claude) and `hooks/codex-hooks.json` (Codex) |
+| The rule | Tells the agent the search and reading order, query habits and Neko safety rules; loaded into every session by a SessionStart hook | `rules/web-access.md`, `gate/session_start.py` |
+| `web-facts` | Runs many searches and page reads in one command, answers with the local model, and prints the comparison chart | `tools/web_facts.py` |
+| `condense-url` | Shrinks a long page with the local model | `tools/condense_url.py` |
+| `web-log-note`, `analyze-web-logs`, `web-weekly-review` | End-of-task notes, a postmortem of one session, and the weekly review | `tools/` |
+| `scout` | Setup, sign-in and doctor | `tools/scout.py` |
+
+The commands in `bin/` are on PATH inside Claude Code. `scout setup` also puts them in
+`~/.local/bin`, as small scripts that run the plugin copy the newest session used
+(`~/.local/share/scout/current`), so they follow plugin updates.
+
+All Python runs on 3.11 or newer through `gate/run`, which uses the Python `scout setup`
+recorded in `~/.config/scout/python`. macOS ships 3.9 as `python3`, which is why the hooks never
+call `python3` directly. Without 3.11, a hook lets the call through ungated, and a command such as
+`scout setup` stops with the install line for your machine.
+
+## On a Mac
+
+- **Docker.** OrbStack or Docker Desktop. Nothing uses host networking, and every port is
+  published on `127.0.0.1`, which Docker on a Mac needs.
+- **Neko.** The Google Chrome image has an Apple-chip build, so Neko builds natively. Docker on a
+  Mac passes no GPU through, so Chrome renders in software.
+- **Chrome's DevTools port** listens only inside the container, so `socat` in the Neko image
+  forwards it to the published port (`stack/neko/Dockerfile`).
+- **Ollama** runs on the Mac itself (`brew install ollama`), not in Docker, so it uses the GPU.
+- **Notifications** about a challenge waiting in Neko use `osascript` on a Mac and `notify-send`
+  on Linux.
+
+## Cache and logs
+
+- Pages and searches are cached by the gate in `~/.cache/web-cache/`, for the lifetimes in
+  `~/.config/web-gate/policy.toml`. Prices and bookings are never cached. A result larger than
+  30,000 characters is cut, and its full text goes to `~/.cache/web-gate/spill/`.
+- Claude's and Codex's own search results are cached for a day in `~/.cache/web-cache/native/`,
+  because each one costs your usage. The weekly review leaves cached runs out, since a reused
+  result says nothing new about that search.
+- Every call is logged to `~/.claude/web-logs/web-YYYY-MM.jsonl` (Codex sessions:
+  `~/.codex/web-logs/`). The logs stay on this machine. `web-facts`' own summary lines keep each
+  query only as a short hash and each URL cut to scheme, host and path; the gate's per-call lines
+  keep the address it fetched, a search's query included.
+
+## Updates
+
+Once a day, the first web call checks whether SearXNG, Crawl4AI or Neko has a newer image. If one
+does, the update runs in the background and the call goes on; a container may restart under a call
+in the next few minutes. The log is `~/.cache/web-stack/update.log`. Images follow `:latest` and
+the MCP servers `@latest` on purpose, so fixes arrive without a scout release.
+
+## Moving from a hand-wired gate
+
+If `~/.claude/settings.json` already runs a `web_gate.py` of its own, scout's hooks would run a
+second copy, and every call would be paced and logged twice. `scout doctor` reports this. Remove
+those hook entries from `settings.json` (and the gate entries from `~/.codex/hooks.json`) once
+scout is installed; keep a backup of both files.
+
+## Tests
+
+From this folder:
+
+```sh
+uvx --python 3.12 pytest tests --doctest-modules gate/web_gate.py tools/scout.py tools/web_facts.py tools/analyze_web_logs.py
+```
+
+## Uninstall
+
+`claude plugin uninstall scout@agentic-grimoire` (and `codex plugin remove scout@agentic-grimoire`),
+then `docker compose --project-name scout down`, `claude mcp remove <name>` for searxng, crawl4ai
+and neko-browser 1 to 3, and delete the commands scout added to `~/.local/bin`. Your config in
+`~/.config/scout/`, the logs and the cache stay until you delete them.

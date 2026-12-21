@@ -1,0 +1,58 @@
+# Scout's local web stack: SearXNG (search), Crawl4AI (read pages), Neko (a browser you can
+# watch and sign in to). `scout setup` writes ~/.config/scout/stack.env and starts it:
+#   docker compose --project-name scout --env-file ~/.config/scout/stack.env -f <this file> up -d --build
+# Every port binds to 127.0.0.1, and nothing uses host networking, so the same file runs on
+# Linux and on Docker Desktop or OrbStack on a Mac.
+name: scout
+
+services:
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:8888:8080
+    volumes:
+      - ${HOME}/.config/scout/searxng:/etc/searxng
+      - searxng-cache:/var/cache/searxng
+
+  crawl4ai:
+    image: unclecode/crawl4ai:latest
+    restart: unless-stopped
+    shm_size: 1gb
+    ports:
+      - 127.0.0.1:11235:11235
+    env_file: ${HOME}/.config/crawl4ai/.llm.env
+
+  neko:
+    build:
+      context: ./neko
+      args:
+        NEKO_BASE: ${SCOUT_NEKO_BASE:-ghcr.io/m1k1o/neko/google-chrome:latest}
+    image: scout-neko:local
+    restart: unless-stopped
+    shm_size: 2gb
+    ports:
+      - 127.0.0.1:8090:8080
+      # Chrome's DevTools port, forwarded by socat inside the container (see neko/Dockerfile).
+      - 127.0.0.1:9222:9223
+      - ${SCOUT_NEKO_BIND_IP:-127.0.0.1}:59000:59000/udp
+      - ${SCOUT_NEKO_BIND_IP:-127.0.0.1}:59000:59000/tcp
+    env_file: ${HOME}/.config/scout/neko.env
+    environment:
+      TZ: ${SCOUT_TZ:-UTC}
+      NEKO_DESKTOP_SCREEN: 1920x1080@30
+      # One UDP and one TCP port for the video stream, so Docker Desktop can publish them.
+      NEKO_WEBRTC_UDPMUX: 59000
+      NEKO_WEBRTC_TCPMUX: 59000
+      NEKO_WEBRTC_ICELITE: 1
+      # The address the viewer's browser reaches the stream on: 127.0.0.1 for this machine,
+      # or a LAN or Tailscale address (set SCOUT_NEKO_BIND_IP to the same) to watch from elsewhere.
+      NEKO_WEBRTC_NAT1TO1: ${SCOUT_NEKO_IP:-127.0.0.1}
+    volumes:
+      - ./neko/google-chrome.conf:/etc/neko/supervisord/google-chrome.conf:ro
+      - ./neko/policies.json:/etc/opt/chrome/policies/managed/policies.json:ro
+      - neko-profile:/home/neko/chrome-profile
+
+volumes:
+  searxng-cache:
+  neko-profile:

@@ -37,6 +37,11 @@
       "skills": ["./skills/familiar", "./skills/travel-field-guide", "./skills/workbook"]
     },
     {
+      "name": "scout",
+      "description": "Optional web search stack on your own machine: Google in a signed-in Neko browser, SearXNG, Crawl4AI, a pacing and caching gate, logs, and a side-by-side comparison with Claude's and Codex's own search. Pairs with Familiar.",
+      "source": "./plugins/scout"
+    },
+    {
       "name": "huashu-design",
       "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace. Sketchbook uses it.",
       "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" },

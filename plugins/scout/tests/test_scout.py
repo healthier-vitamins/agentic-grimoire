@@ -1,0 +1,84 @@
+"""Tests for tools/scout.py's file writers, run against a throwaway home folder."""
+
+import importlib
+import json
+import stat
+
+import pytest
+
+
+@pytest.fixture
+def scout(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    import scout as module
+
+    return importlib.reload(module)  # its paths are read from HOME at import
+
+
+def test_config_is_written_once_with_secrets_private(scout):
+    first = scout.apply_config()
+    assert "neko.env" in first and scout.check_config()[0]
+    assert stat.S_IMODE(scout.NEKO_ENV.stat().st_mode) == 0o600
+    assert "__SECRET_KEY__" not in scout.SEARXNG_SETTINGS.read_text()
+    scout.NEKO_ENV.write_text("edited\n")
+    assert scout.apply_config() == "wrote "
+    assert scout.NEKO_ENV.read_text() == "edited\n"
+
+
+def test_compare_switch_rewrites_or_adds_the_key(scout):
+    scout.apply_config()
+    scout.set_compare(False, plan_only=False)
+    assert scout.read_config()["compare"]["enabled"] is False
+    scout.CONFIG_FILE.write_text('[neko]\nviewer_url = "x"\n')
+    scout.set_compare(True, plan_only=False)
+    assert scout.read_config()["compare"]["enabled"] is True
+
+
+def test_commands_never_replace_a_file_that_is_not_scouts(scout):
+    scout.COMMANDS_DIR.mkdir(parents=True)
+    (scout.COMMANDS_DIR / "web-facts").write_text("#!/bin/sh\necho mine\n")
+    with pytest.raises(RuntimeError, match="not scout's"):
+        scout.apply_commands()
+
+
+def test_a_gate_wired_in_settings_is_reported_even_with_scout_enabled(scout):
+    settings = scout.HOME / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(
+        json.dumps(
+            {
+                "enabledPlugins": {"scout@agentic-grimoire": True},
+                "hooks": {
+                    "PreToolUse": [
+                        {"hooks": [{"command": "python3 ~/.claude/hooks/web_gate.py"}]}
+                    ]
+                },
+            }
+        )
+    )
+    assert scout.check_duplicate_hooks()[0] is False
+    settings.write_text(
+        json.dumps({"enabledPlugins": {"scout@agentic-grimoire": True}})
+    )
+    assert scout.check_duplicate_hooks()[0] is True
+
+
+def test_sign_in_record_survives_a_quote_in_a_site_name(scout, monkeypatch):
+    monkeypatch.setattr(
+        scout,
+        "catalog",
+        lambda: [
+            {
+                "name": 'Jo\'s "portal"',
+                "why": "w",
+                "login": "https://x.example/",
+                "local": True,
+            }
+        ],
+    )
+    monkeypatch.setattr(scout, "answers", lambda url, timeout=5: True)
+    monkeypatch.setattr(scout, "open_in_neko", lambda url: None)
+    monkeypatch.setattr(scout.shutil, "which", lambda name: None)
+    scout.SCOUT_CONFIG_DIR.mkdir(parents=True)
+    scout.signin(["--sites", 'jo\'s "portal"'])
+    assert 'Jo\'s "portal"' in scout.signed_in_before()

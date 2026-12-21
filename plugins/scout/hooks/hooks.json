@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"matcher": "startup|resume|clear|compact", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/session_start.py\"", "timeout": 10}]}
+    ],
+    "PreToolUse": [
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__browser_(navigate|run_code)|WebFetch|Bash", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_gate.py\"", "timeout": 90}]},
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__.*|mcp__claude_ai_TinyFish__.*|WebSearch|WebFetch|Bash", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_log.py\"", "timeout": 10}]},
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__.*", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/web-stack-update.sh\"", "timeout": 600}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__.*|mcp__claude_ai_TinyFish__.*|WebSearch|WebFetch|Bash", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_log.py\"", "timeout": 10}]},
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|WebFetch|Bash|mcp__neko-browser(-\\d)?__browser_(navigate|evaluate|run_code)", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_gate.py\"", "timeout": 10}]},
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__.*|mcp__claude_ai_TinyFish__.*", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_result_cap.py\"", "timeout": 10},
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_spend_warning.py\"", "timeout": 10}]}
+    ],
+    "PostToolUseFailure": [
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|mcp__neko-browser(-\\d)?__.*|mcp__claude_ai_TinyFish__.*|WebSearch|WebFetch|Bash", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_log.py\"", "timeout": 10}]},
+      {"matcher": "mcp__searxng__.*|mcp__crawl4ai__.*|WebFetch|Bash|mcp__neko-browser(-\\d)?__browser_(navigate|evaluate|run_code)", "hooks": [
+        {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_gate.py\"", "timeout": 10}]}
+    ]
+  }
+}

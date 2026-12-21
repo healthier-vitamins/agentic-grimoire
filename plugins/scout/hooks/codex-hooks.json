@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"matcher": "startup|resume|clear|compact", "hooks": [
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/session_start.py\"", "timeout": 10}]}
+    ],
+    "PreToolUse": [
+      {"matcher": "Bash|mcp__(searxng|crawl4ai|neko[-_]browser([-_]\\d+)?)__.*", "hooks": [
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_gate.py\"", "timeout": 75},
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_log.py\"", "timeout": 10}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Bash|mcp__(searxng|crawl4ai|neko[-_]browser([-_]\\d+)?)__.*", "hooks": [
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_gate.py\"", "timeout": 10},
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_log.py\"", "timeout": 10}]},
+      {"matcher": "mcp__(searxng|crawl4ai|neko[-_]browser([-_]\\d+)?)__.*", "hooks": [
+        {"type": "command", "command": "SCOUT_HOST=codex \"${CLAUDE_PLUGIN_ROOT}/gate/run\" \"${CLAUDE_PLUGIN_ROOT}/gate/web_spend_warning.py\"", "timeout": 3}]}
+    ]
+  }
+}

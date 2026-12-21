@@ -1,0 +1,25 @@
+# Sites the web gate sends to Neko instead of Crawl4AI, curl or WebFetch.
+# One site per line ("klook.com", no www). The gate appends a site when it shows a bot
+# challenge (captcha, Cloudflare, DataDome, PerimeterX, Incapsula) to an automated reader.
+# Delete a line to let automated readers try that site again.
+klook.com            # captcha, Nov 1 and Nov 5
+harveynorman.com.sg  # Incapsula, Nov 1
+researchgate.net     # DataDome captcha, Nov 2
+reuters.com          # DataDome, Oct 25
+cnn.com              # PerimeterX, Nov 1
+jneurosci.org        # Cloudflare challenge, Nov 2
+naver.com            # anti-bot on blog.naver.com, Nov 2
+x.ai                 # captcha on docs.x.ai
+tiktok.com           # Crawl4AI returns nothing; tested Nov 8
+instagram.com        # needs the user's sign-in
+github.com  # learned 2026-11-15
+tailorsinvietnam.online  # learned 2026-12-01
+tripadvisor.com  # learned 2026-12-01
+thuvienphapluat.vn  # learned 2026-12-01
+reddit.com  # learned 2026-12-01
+michelin.com  # learned 2026-12-04
+themossiah.sg  # learned 2026-12-09
+vietnamorigin.com  # learned 2026-12-10
+koyadodaycareboarding.com  # learned 2026-12-10
+schneier.com  # learned 2026-12-16
+petco.com  # learned 2026-12-21

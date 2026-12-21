@@ -1,0 +1,18 @@
+#!/bin/sh
+# Runs one of scout's Python scripts on Python 3.11 or newer (tomllib, datetime.UTC).
+# macOS's /usr/bin/python3 is 3.9, so `scout setup` records a newer one in ~/.config/scout/python.
+# With none found, a hook exits 0 without running (hooks fail open, as the gate does), and a
+# command (bin/*, which sets SCOUT_STRICT=1) exits 1 with the install hint.
+recorded=$(cat "$HOME/.config/scout/python" 2>/dev/null)
+if [ -n "$recorded" ] && [ -x "$recorded" ]; then exec "$recorded" -I "$@"; fi
+for py in python3.14 python3.13 python3.12 python3.11 python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+  if command -v "$py" >/dev/null 2>&1 && "$py" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    exec "$py" -I "$@"
+  fi
+done
+if [ "${SCOUT_STRICT:-0}" = 1 ]; then
+  echo "scout needs Python 3.11 or newer. On a Mac: brew install python@3.13 (Homebrew: https://brew.sh), then rerun." >&2
+  exit 1
+fi
+echo "scout: needs Python 3.11 or newer; run 'scout doctor'" >&2
+exit 0

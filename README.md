@@ -36,7 +36,7 @@ codex plugin marketplace add healthier-vitamins/agentic-grimoire
 codex plugin add grimoire@agentic-grimoire
 ```
 
-For the personal skills, install `personal@agentic-grimoire` the same way.
+For the personal skills, install `personal@agentic-grimoire` the same way. For the web search stack, see [Scout](#scout-your-own-web-search).
 
 **As loose skills.** This puts the grimoire skills in the central store and symlinks them into Claude Code and Codex:
 
@@ -171,6 +171,82 @@ Optional; not installed by the default command.
 | familiar | Answers everyday questions (trips, bookings, purchases) like a personal assistant: reads your mail, calendar, drive and signed-in sites first, then the web, and ends with up to two offers built from what it read. Fills in forms and payments in the shared browser but leaves the final click to you. Stays on until "stop familiar". **Use for questions about your own life, not code.** |
 | travel-field-guide | Builds a sourced, offline field guide for a trip: places near the stay ranked by walking and driving time, category filters, day-by-day plans and credited photos, as a private zip and a shareable one that drops booking links. **Use when planning a trip or an itinerary.** |
 | workbook | Turns maths questions into one printable revision sheet: the questions first, then worked solutions with every step written out and a graph under each. Answers are checked and graphs drawn by code, so they are exact. **Use when revising for a test.** Can also choose the questions from the course materials, and add an explanation to a step you ask about. |
+
+## Scout: your own web search
+
+Optional plugin. Scout gives Claude Code and Codex a web search stack that runs on your machine:
+Google in a real Chrome you can watch and sign in to (Neko), with SearXNG as the fallback, Crawl4AI
+to read pages, and a gate that paces every call, caches results and logs them. It installs on its
+own, without the grimoire or personal skills.
+
+**Pairs with Familiar.** `familiar` looks for scout's `web-facts` command. With scout installed,
+Familiar searches with Google in Neko, reads pages locally, and shows a chart of what your search,
+Claude's search and Codex's search each found. Without scout it uses the built-in web search. Scout
+is also the browser where Familiar opens your signed-in sites.
+
+### Install
+
+You need Docker (Docker Engine on Linux; OrbStack or Docker Desktop on a Mac), Node.js 22+ and
+Python 3.11+. Ollama is optional: it runs the local model that answers `web-facts` questions.
+
+```sh
+# Claude Code
+claude plugin marketplace add healthier-vitamins/agentic-grimoire
+claude plugin install scout@agentic-grimoire
+
+# Codex (optional, same marketplace)
+codex plugin marketplace add healthier-vitamins/agentic-grimoire
+codex plugin add scout@agentic-grimoire
+```
+
+Then, in Claude Code, run `/scout-setup`, or in a terminal:
+
+```sh
+~/.claude/plugins/cache/agentic-grimoire/scout/*/bin/scout setup --plan   # preview, changes nothing
+~/.claude/plugins/cache/agentic-grimoire/scout/*/bin/scout setup          # do it; safe to rerun
+```
+
+Setup detects the OS and chip (Linux or macOS, Intel or Apple) and installs to match. It stops at
+any step only you can do, such as installing Docker, and prints the command for your machine.
+Rerun it after that; finished steps are skipped. Afterwards `scout` is in `~/.local/bin`, and
+`/scout-doctor` (or `scout doctor`) checks every piece. In Codex, run `/hooks` once and trust
+scout's hooks.
+
+### Configuration
+
+Setup writes each file below only when it is missing, so your edits survive reruns and plugin
+updates. Rerun `scout setup` after changing one: it recreates any container whose settings changed.
+
+| File | What it sets |
+|---|---|
+| `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). |
+| `~/.config/scout/stack.env` | Container settings: `SCOUT_TZ` (the time zone Chrome reports), `SCOUT_NEKO_BASE` (the Neko Google Chrome image), `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` (set both to a LAN or Tailscale address to watch Neko from another device). |
+| `~/.config/scout/neko.env` | The Neko viewer's passwords, generated. Log in with any name and the admin password. |
+| `~/.config/scout/searxng/settings.yml` | SearXNG's engines, with a secret key generated for this machine. The SearXNG container takes ownership of this file when it starts, so edit it with `sudo` on Linux. |
+| `~/.config/crawl4ai/.llm.env` | Crawl4AI's API token, generated. Setup also stores it in Claude's and Codex's MCP settings, since Crawl4AI's MCP endpoint refuses calls without it. |
+| `~/.config/web-gate/policy.toml` | The gate's pace and cache lifetimes per site: searches 1 day, pages 3 days, docs and papers 30 days, prices and bookings never. |
+| `~/.config/web-gate/neko-sites.txt` | Sites that block automated readers, opened only in Neko. The gate adds a site when it sees a challenge. |
+| `~/.config/scout/signin.local.toml` | Your own sign-in sites, such as a school or work portal. Never shipped; see [the sign-in README](plugins/scout/signin/README.md). |
+
+**Ports** are fixed, all on `127.0.0.1`: SearXNG 8888, Crawl4AI 11235, Neko viewer 8090, Chrome
+DevTools 9222, Neko video 59000 (UDP and TCP). The DevTools port has no password, like any Chrome
+debugging port: any program running as any user on this computer can drive Neko's signed-in Chrome
+through it. Use scout on a computer only you use.
+
+**Comparison.** `web-facts` runs your search and, when the `claude` or `codex` command is logged
+in, their own searches at the same time, then prints which found what. Each query costs about
+$0.01 of Claude usage (Haiku) and about 37k Codex tokens, so a repeat query within a day reuses the
+saved result, marked "cached Nh ago" in the chart. Pass `--live` for a fresh search,
+`--no-compare` to skip them for one run, or `scout setup --no-compare` to turn them off.
+
+**Sign-ins.** `scout setup signin` lists the sites in [`signin/catalog.toml`](plugins/scout/signin/catalog.toml)
+(Google, Microsoft, GitHub, Reddit, Instagram, TikTok, Klook, Shopee, Lazada, Booking.com) plus
+your own, then opens the login pages you pick in Neko. You sign in in the viewer; scout never
+touches passwords or cookies, and Neko's Chrome blocks its password manager pages.
+
+**Logs and cache.** Every web call is logged to `~/.claude/web-logs/` (Codex: `~/.codex/web-logs/`).
+`web-weekly-review` summarises the week from both, the comparison included. Cached pages live in
+`~/.cache/web-cache/`. More in [the scout README](plugins/scout/README.md).
 
 ## Work in progress
 

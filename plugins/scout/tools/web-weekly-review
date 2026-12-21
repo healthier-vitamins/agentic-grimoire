@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Weekly web-stack review: summarize ~/.claude/web-logs, then have Claude write an evaluation.
+# Reports go to ~/.local/share/scout/reviews (SCOUT_REVIEW_DIR to change).
+# Run by hand. WEB_REVIEW_SKIP_CLAUDE=1 skips the Claude step.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+eval_dir="${SCOUT_REVIEW_DIR:-$HOME/.local/share/scout/reviews}"
+mkdir -p "$eval_dir"
+report="$eval_dir/weekly-review-$(date +%F).md"
+
+{
+  echo "# Web stack weekly review: $(date +%F)"
+  echo
+  echo '```'
+  "$here/bin/analyze-web-logs" --days 7
+  echo '```'
+  echo
+} > "$report"
+
+if [ "${WEB_REVIEW_SKIP_CLAUDE:-0}" != 1 ]; then
+  {
+    echo "## Evaluation"
+    echo
+    claude -p --model sonnet --allowedTools=Read -- \
+      "Read $report (this week's summary), the raw logs in $HOME/.claude/web-logs/, \
+any earlier weekly-review-*.md in $eval_dir, and $here/rules/web-access.md (the current rule). \
+Write a short evaluation in markdown for the user, with a heading for each question: \
+1) Is Neko earning its place: how often did it answer after Crawl4AI came back empty or blocked, and how slow was it? \
+2) Is SearXNG good enough: rate limits, empty results, and how often it fell back to WebSearch. \
+3) Was a login ever needed, and is staying signed out in Neko enough? \
+4) Your search (Google in Neko, SearXNG fallback) vs Claude vs Codex search (the search comparisons block and SearchUnion lines): which found pages the others missed, \
+which failed or was unavailable, and whether any of the three is not earning its place; leave out SearchUnion lines where a query has tier \"cache\" (a reused result). \
+5) Concrete changes to the rule, if any. \
+Base every claim on the logs, and say so when there is too little data. Do not modify any files."
+  } >> "$report"
+fi
+
+echo "$report"

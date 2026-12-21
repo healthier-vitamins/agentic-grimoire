@@ -1,0 +1,896 @@
+#!/usr/bin/env python3
+"""Research many items on the web without putting page text in Claude's context, and compare
+which search finds what.
+
+Usage: web-facts ITEMS.json OUT_DIR [--pages N] [--no-compare] [--live]
+       web-facts --compare "QUERY" ["QUERY" ...] [--no-compare] [--live]
+
+--no-compare (or --no-native) keeps every query off the Claude and Codex searches; so does
+`[compare] enabled = false` in ~/.config/scout/config.toml. Their results are reused for a day
+(marked "cached Nh ago" in the chart); --live runs them fresh.
+
+ITEMS.json is a list like
+    [{"id": "anan", "queries": ["Anan Saigon review", "\"Anan\" Saigon review complaints"],
+      "ask": "What to order, price in VND, and any complaints"}]
+An item may add "native": false to keep its queries off the Claude and Codex searches.
+
+Discovery runs three searches at once for every query:
+- "yours": the owner's own search, in the order ~/.claude/rules/web-access.md sets: Google in
+  Neko first (scout's neko/google-search.mjs, its own tab), then the local SearXNG when Neko
+  is down or Google shows a challenge. A challenge tab stays open for the user, a desktop
+  notice goes out, and the rest of the run uses SearXNG. Both are paced by the web gate
+  (scout's gate/web_gate.py). Each query records which tier answered it.
+- "claude": Claude's native WebSearch, via a headless `claude -p` allowed only that tool.
+- "codex": Codex's native web search, via `codex --search exec --json`.
+The two native searches read the tool's raw result, so URLs and ranks are the search's own,
+not a model's retelling. They run on Anthropic's and OpenAI's servers, not the home IP, so
+the gate does not pace them. A native search is "unavailable" when its CLI is not on PATH or
+--no-native is passed, and "skipped" for items with "native": false and for queries that
+carry an email address or a phone-like number.
+Hits from all three merge into one list, one entry per URL after the gate's URL
+normalisation (lower-case host, no "www.", no tracking params, no fragment) plus dropping
+cosmetic params (highlight, trk, ref). Each entry keeps every search's exact hit: query,
+rank, original URL, title, snippet. If a search fails, the others' hits carry on.
+
+--compare stops after discovery and prints a markdown chart: one row per page, one column
+per search with its best rank, then one line per search saying what it alone covered and
+what it missed. About 10-20 s.
+
+ITEMS mode then reads the top N URLs of the merged list (N=2 by default, each rank across
+queries and searches in turn) with the local Crawl4AI through the gate, and the local Ollama
+model answers `ask` from those pages only. It writes OUT_DIR/<id>.json (discovery, pages
+read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
+    {"id": "anan", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
+     "neko_only": ["https://www.tripadvisor.com/..."],
+     "discovery": {"providers": {"yours": "ok", "claude": "ok", "codex": "failed"},
+                   "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
+                   "chart": "OUT_DIR/anan.md"}}
+Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
+queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
+(web-weekly-review) sums them.
+Page reading skips Neko-only sites (TripAdvisor, TikTok, Instagram): every such URL among
+the hits, read or not, comes back in "neko_only" for an agent to open in Neko.
+The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints');
+the script only makes sure that query's top hit gets read.
+Pages are not checked for date or for whether they are about the right place; the
+answer's url per fact lets Claude spot-check.
+"""
+
+import functools
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+import urllib.request
+import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gate"))
+import web_gate
+
+SEARXNG_URL = "http://localhost:8888/search"
+CRAWL4AI_URL = "http://localhost:11235/md"
+OLLAMA_URL = "http://localhost:11434/api/chat"
+CRAWL4AI_ENV_FILE = Path.home() / ".config" / "crawl4ai" / ".llm.env"
+MODEL = "gemma4:12b"
+CONTEXT_TOKENS = 16_384
+HITS_PER_QUERY = 5
+PAGE_CHARS = 12_000  # two pages plus snippets stay inside the model's 16K context
+MIN_PAGE_CHARS = 200  # below this, Crawl4AI's "fit" cleanup likely ate the page
+BUSY_RETRY_SECONDS = 15
+GATE_CACHED = "Served from the web cache"
+GATE_BUSY = "The web gate is at its pace limit"
+GATE_NEKO_ONLY = "is on the Neko-only list"
+NEKO_ONLY = (
+    "neko-only"  # skip reason; these URLs are printed so an agent can open them in Neko
+)
+
+LOCAL = "yours"
+NATIVE = ("claude", "codex")
+PROVIDERS = (
+    LOCAL,
+    *NATIVE,
+)  # merge order at equal rank: the local list first, as before
+LABELS = {"yours": "Yours", "claude": "Claude", "codex": "Codex"}
+TIER_LABELS = {"neko": "Google in Neko", "searxng": "SearXNG", "cache": "cache"}
+FLAGS = {"--no-native", "--no-compare", "--live"}
+NATIVE_CACHE = Path.home() / ".cache" / "web-cache" / "native"
+NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
+GOOGLE_HELPER = Path(__file__).resolve().parent.parent / "neko" / "google-search.mjs"
+GOOGLE_TIMEOUT_SECONDS = 45
+CLAUDE_SEARCH_MODEL = "haiku"  # it only runs the tool; the search itself is the same
+NATIVE_TIMEOUT_SECONDS = (
+    120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
+)
+NATIVE_IN_FLIGHT = 4
+PRIVATE_QUERY = re.compile(
+    r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d \-]{7,}\d"
+)  # email, phone
+COSMETIC_PARAM = re.compile(
+    r"^(highlight|trk|ref|ref_src)$"
+)  # same page, different link
+NATIVE_PROMPT = "Call web search exactly once with this exact query, then reply DONE: "
+
+EXTRACT_PROMPT = (
+    "You answer a question about one place or thing using only the web text given. "
+    "Never invent anything. Reply with JSON: "
+    '{"answer": "2-4 sentences answering the question", '
+    '"facts": [{"fact": "one specific fact: price, dish, hours, rating", "url": "page it came from"}], '
+    '"against": "complaints or warnings found, with their url, or null", '
+    '"found": true if the text is about this item, else false}'
+)
+
+
+def main():
+    if len(sys.argv) < 3:
+        sys.exit(__doc__)
+    native_off = native_switch(sys.argv)
+    live = "--live" in sys.argv
+    if sys.argv[1] == "--compare":
+        queries = [arg for arg in sys.argv[2:] if arg not in FLAGS]
+        item = {"id": "compare:" + " | ".join(queries), "queries": queries, "ask": None}
+        discovery = discover(item, native_off, live)
+        log_union(item, discovery, mode="compare")
+        print(comparison_chart(discovery))
+        return
+    items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    out_dir = Path(sys.argv[2])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pages_per_item = (
+        int(sys.argv[sys.argv.index("--pages") + 1]) if "--pages" in sys.argv else 2
+    )
+    for item in items:
+        report = research_item(item, pages_per_item, native_off, live)
+        chart_path = out_dir / f"{item['id']}.md"
+        chart_path.write_text(comparison_chart(report["discovery"]), encoding="utf-8")
+        (out_dir / f"{item['id']}.json").write_text(
+            json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
+        summary = {
+            "id": item["id"],
+            "pages": len(report["pages_read"]),
+            **report["extract"],
+            "neko_only": report["neko_only"],
+            "discovery": {
+                "providers": {
+                    name: state["status"]
+                    for name, state in report["discovery"]["providers"].items()
+                },
+                "coverage": coverage(report["discovery"]),
+                "chart": str(chart_path),
+            },
+        }
+        print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+
+def native_switch(argv):
+    """Why the Claude and Codex searches are off for this run, or None when they run.
+
+    >>> native_switch(["web-facts", "--compare", "q", "--no-compare"])
+    '--no-compare'
+    """
+    for flag in ("--no-native", "--no-compare"):
+        if flag in argv:
+            return flag
+    if not web_gate._scout_setting("compare", "enabled", True):
+        return "comparison off in ~/.config/scout/config.toml"
+    return None
+
+
+def cached_native(name, query, live):
+    """A native search's hits for `query`, from a copy under a day old unless `live`.
+    Returns (hits, how old the copy is in hours, or None for a fresh search). Claude's and
+    Codex's searches cost the user's own usage, so a repeat query within a day reuses them.
+    """
+    path = (
+        NATIVE_CACHE / name / f"{hashlib.sha256(query.encode()).hexdigest()[:32]}.json"
+    )
+    if not live and path.exists():
+        age_hours = (time.time() - path.stat().st_mtime) / 3600
+        try:
+            hits = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            hits = []  # a damaged copy counts as a miss
+        if age_hours < NATIVE_CACHE_HOURS and hits:
+            return hits, age_hours
+    hits = NATIVE_SEARCHES[name](query)
+    if hits:  # an empty answer is worth retrying, not keeping for a day
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        temporary.write_text(json.dumps(hits), encoding="utf-8")
+        temporary.replace(path)  # two runs at once never leave half a file
+    return hits, None
+
+
+def discover(item, native_off=None, live=False):
+    """All three searches at once for every query, merged. Returns
+    {"hits": {provider: {query: [hit]}}, "providers": {provider: state}, "results": [...], "dedup": [...]}
+    """
+    queries = item["queries"]
+    native_runs = {name: {} for name in NATIVE}
+    with ThreadPoolExecutor(NATIVE_IN_FLIGHT) as pool:
+        jobs = {}
+        for name in NATIVE:
+            unavailable = native_off or native_unavailable(name)
+            for query in queries:
+                if unavailable:
+                    native_runs[name][query] = ([], unavailable, "unavailable", None)
+                elif reason := native_refusal(item, query):
+                    native_runs[name][query] = ([], reason, "skipped", None)
+                else:
+                    jobs[name, query] = pool.submit(cached_native, name, query, live)
+        neko = {"down": None}  # why Google in Neko is off for the rest of this run
+        local_runs = {query: personal_search(query, neko) for query in queries}
+        for (name, query), job in jobs.items():
+            try:
+                hits, age_hours = job.result()
+                if age_hours is None:
+                    native_runs[name][query] = (hits, None, "ok", None)
+                else:
+                    native_runs[name][query] = (
+                        hits,
+                        f"cached {age_hours:.0f}h ago",
+                        "ok",
+                        "cache",
+                    )
+            except Exception as error:  # noqa: BLE001  one failed search must not lose the others' hits
+                native_runs[name][query] = (
+                    [],
+                    f"failed: {error}"[:300],
+                    "failed",
+                    None,
+                )
+    runs = {LOCAL: local_runs}
+    runs |= {
+        name: {query: native_runs[name][query] for query in queries} for name in NATIVE
+    }
+    hits = {
+        name: {query: run[0] for query, run in by_query.items()}
+        for name, by_query in runs.items()
+    }
+    results, dedup = merge_hits(hits, queries)
+    providers = {name: provider_state(by_query) for name, by_query in runs.items()}
+    return {"hits": hits, "providers": providers, "results": results, "dedup": dedup}
+
+
+def research_item(item, pages_per_item, native_off=None, live=False):
+    """Discover, read, extract. Returns
+    {"hits": {"<query>": [hit from your own search]}, "discovery": <discover()>, "pages_read": [url],
+     "read_found_by": {url: [provider]}, "skipped": [{"url", "reason"}], "neko_only": [url],
+     "extract": {"answer", "facts", "against", "found"}}
+    """
+    discovery = discover(item, native_off, live)
+    results = discovery["results"]
+    neko_sites = set(web_gate._neko_sites())
+    neko_only = [
+        result["url"]
+        for result in results
+        if web_gate._site_of(result["url"]) in neko_sites
+    ]
+    pages, skipped = {}, []
+    for result in results:
+        if len(pages) == pages_per_item:
+            break
+        text, reason = read_page(result["url"])
+        if text is None:
+            skipped.append({"url": result["url"], "reason": reason})
+            continue
+        pages[result["url"]] = text[:PAGE_CHARS]
+    extract = extract_answer(item["ask"], results, pages)
+    found_by = {result["url"]: result["found_by"] for result in results}
+    report = {
+        "hits": discovery["hits"][LOCAL],
+        "discovery": discovery,
+        "pages_read": list(pages),
+        "read_found_by": {url: found_by[url] for url in pages},
+        "skipped": skipped,
+        "neko_only": neko_only,
+        "extract": extract,
+    }
+    log_union(
+        item, discovery, mode="items", pages_read=report["pages_read"], skipped=skipped
+    )
+    return report
+
+
+def merge_hits(hits_by_provider, queries):
+    """One entry per page, in reading order: rank 1 of every query (yours, Claude, Codex),
+    then rank 2, ... Each entry keeps every search's exact hit.
+
+    >>> local = {"q": [{"title": "A", "url": "https://www.a.com/x?utm_source=z", "snippet": "s"}]}
+    >>> codex = {"q": [{"title": "B", "url": "https://b.com/"}, {"title": "A!", "url": "https://A.com/x?highlight=y"}]}
+    >>> results, dedup = merge_hits({"yours": local, "codex": codex}, ["q"])
+    >>> [(r["url"], r["found_by"]) for r in results]
+    [('https://www.a.com/x?utm_source=z', ['yours', 'codex']), ('https://b.com/', ['codex'])]
+    >>> [(h["provider"], h["rank"], h["url"]) for h in results[0]["hits"]]
+    [('yours', 1, 'https://www.a.com/x?utm_source=z'), ('codex', 2, 'https://A.com/x?highlight=y')]
+    >>> dedup[0]["rule"]
+    'same after normalising'
+    """
+    results, by_key, dedup = [], {}, []
+    for rank in range(1, HITS_PER_QUERY + 1):
+        for query in queries:
+            for provider in PROVIDERS:
+                hits = hits_by_provider.get(provider, {}).get(query, [])
+                if rank > len(hits):
+                    continue
+                hit = {
+                    "provider": provider,
+                    "query": query,
+                    "rank": rank,
+                    **hits[rank - 1],
+                }
+                key = _page_key(hit["url"])
+                if key not in by_key:
+                    by_key[key] = {
+                        "url": hit["url"],
+                        "title": hit.get("title", ""),
+                        "found_by": [],
+                        "hits": [],
+                    }
+                    results.append(by_key[key])
+                else:
+                    kept = by_key[key]["url"]
+                    rule = (
+                        "same url" if kept == hit["url"] else "same after normalising"
+                    )
+                    dedup.append(
+                        {
+                            "kept": kept,
+                            "merged": hit["url"],
+                            "provider": provider,
+                            "rank": rank,
+                            "rule": rule,
+                        }
+                    )
+                entry = by_key[key]
+                entry["hits"].append(hit)
+                if provider not in entry["found_by"]:
+                    entry["found_by"].append(provider)
+    return results, dedup
+
+
+def _page_key(url):
+    """The gate's normalised URL without cosmetic params, so one page counts once.
+
+    >>> _page_key("https://docs.Python.org/3/library/asyncio-task.html?highlight=gather")
+    'https://docs.python.org/3/library/asyncio-task.html'
+    """
+    parts = urllib.parse.urlsplit(web_gate._normalize_url(url))
+    params = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if not COSMETIC_PARAM.match(k)
+    ]
+    return urllib.parse.urlunsplit((*parts[:3], urllib.parse.urlencode(params), ""))
+
+
+def coverage(discovery):
+    """Per search: pages it found, pages only it found, and pages the others found that it missed.
+
+    >>> results = [{"found_by": ["yours", "claude"]}, {"found_by": ["claude"]}, {"found_by": ["codex"]}]
+    >>> coverage({"results": results, "providers": {p: {"status": "ok"} for p in PROVIDERS}})["claude"]
+    {'pages': 2, 'only_here': 1, 'missed': 1}
+    """
+    counts = {}
+    for provider in discovery["providers"]:
+        mine = [r for r in discovery["results"] if provider in r["found_by"]]
+        counts[provider] = {
+            "pages": len(mine),
+            "only_here": sum(r["found_by"] == [provider] for r in mine),
+            "missed": len(discovery["results"]) - len(mine),
+        }
+    return counts
+
+
+def comparison_chart(discovery):
+    """Markdown: one row per page with each search's best rank, then one verdict line per search.
+
+    >>> hit = lambda p, r: {"provider": p, "rank": r}
+    >>> results = [{"url": "https://a.com", "title": "A", "found_by": ["yours", "codex"], "hits": [hit("yours", 1), hit("codex", 2)]}]
+    >>> providers = {"yours": {"status": "ok", "queries": [{"tier": "neko"}]}, "claude": {"status": "unavailable", "queries": [{"reason": "claude CLI not on PATH"}]}, "codex": {"status": "ok", "queries": []}}
+    >>> print(comparison_chart({"results": results, "providers": providers}))
+    | # | Page | Yours | Claude | Codex |
+    |---|---|---|---|---|
+    | 1 | [A](https://a.com) | 1 | · | 2 |
+    <BLANKLINE>
+    - **Yours** via Google in Neko ×1: 1 pages, 0 only here, missed 0.
+    - **Claude**: unavailable (claude CLI not on PATH).
+    - **Codex**: 1 pages, 0 only here, missed 0.
+    - **All working searches agree on** 1 of 1 pages.
+    """
+    names = list(discovery["providers"])
+    lines = [
+        "| # | Page | " + " | ".join(LABELS[n] for n in names) + " |",
+        "|---|---|" + "---|" * len(names),
+    ]
+    for number, result in enumerate(discovery["results"], start=1):
+        best = {}
+        for hit in result["hits"]:
+            best[hit["provider"]] = min(
+                best.get(hit["provider"], hit["rank"]), hit["rank"]
+            )
+        title = (
+            (result["title"] or result["url"])
+            .replace("|", "/")
+            .replace("[", "(")
+            .replace("]", ")")[:70]
+        )
+        cells = " | ".join(str(best.get(name, "·")) for name in names)
+        lines.append(f"| {number} | [{title}]({result['url']}) | {cells} |")
+    lines.append("")
+    counts = coverage(discovery)
+    working = [
+        n for n in names if discovery["providers"][n]["status"] in ("ok", "partial")
+    ]
+    for name in names:
+        state = discovery["providers"][name]
+        if name not in working:
+            reason = next((q["reason"] for q in state["queries"] if "reason" in q), "")
+            lines.append(f"- **{LABELS[name]}**: {state['status']} ({reason}).")
+            continue
+        c = counts[name]
+        partial = " (some queries failed)" if state["status"] == "partial" else ""
+        tiers = Counter(
+            TIER_LABELS[q["tier"]] for q in state["queries"] if q.get("tier")
+        )
+        via = (
+            f" via {', '.join(f'{label} ×{count}' for label, count in tiers.items())}"
+            if tiers
+            else ""
+        )
+        fell_back = next(
+            (
+                q["reason"]
+                for q in state["queries"]
+                if q.get("tier") == "searxng" and "reason" in q
+            ),
+            "",
+        )
+        via += f" ({fell_back})" if fell_back else ""
+        cached = next(
+            (q["reason"] for q in state["queries"] if q.get("tier") == "cache"), ""
+        )
+        via += f" ({cached}; --live for a fresh search)" if cached else ""
+        lines.append(
+            f"- **{LABELS[name]}**{via}: {c['pages']} pages, {c['only_here']} only here, missed {c['missed']}{partial}."
+        )
+    shared = sum(set(working) <= set(r["found_by"]) for r in discovery["results"])
+    lines.append(
+        f"- **All working searches agree on** {shared} of {len(discovery['results'])} pages."
+    )
+    return "\n".join(lines)
+
+
+def provider_state(runs):
+    """{query: (hits, reason, status, tier)} -> {"status", "queries": [{"query", "status", "hits", "reason", "tier"}]}.
+    The search is "ok" when every query worked, "partial" when some did, else the shared status."""
+    per_query = [
+        {
+            "query": query,
+            "status": status,
+            "hits": len(hits),
+            **({"reason": reason} if reason else {}),
+            **({"tier": tier} if tier else {}),
+        }
+        for query, (hits, reason, status, tier) in runs.items()
+    ]
+    statuses = {entry["status"] for entry in per_query}
+    status = (
+        statuses.pop()
+        if len(statuses) == 1
+        else ("partial" if "ok" in statuses else "failed")
+    )
+    return {"status": status, "queries": per_query}
+
+
+LOGIN_CHECKS = {
+    "claude": ["claude", "auth", "status"],
+    "codex": ["codex", "login", "status"],
+}
+
+
+@functools.cache
+def native_unavailable(name):
+    """Why this native search can't run on this machine, or None when it can. Asked once a run."""
+    if not shutil.which(name):
+        return f"{name} CLI not on PATH"
+    try:
+        check = subprocess.run(
+            LOGIN_CHECKS[name], check=False, capture_output=True, text=True, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return f"{name} CLI did not answer its login check"
+    signed_out = check.returncode != 0 or '"loggedIn": false' in check.stdout
+    return f"{name} CLI is not logged in" if signed_out else None
+
+
+def native_refusal(item, query):
+    """Why this query must stay off the native searches, or None when it may go."""
+    if item.get("native") is False:
+        return "item sets native false"
+    if PRIVATE_QUERY.search(query):
+        return "query looks like it holds an email or phone number"
+    return None
+
+
+def claude_search(query):
+    """Claude's WebSearch for `query`: [{"title", "url"}] in its rank order. Headless Claude Code
+    with only WebSearch, and no settings, hooks, MCP servers or session file."""
+    command = [
+        "claude", "-p", NATIVE_PROMPT + query,
+        "--system-prompt", "You run one web search with the query you are given, unchanged, and reply DONE.",
+        "--tools", "WebSearch", "--allowedTools", "WebSearch", "--strict-mcp-config",
+        "--setting-sources", "", "--no-session-persistence", "--model", CLAUDE_SEARCH_MODEL,
+        "--output-format", "stream-json", "--verbose",
+    ]  # fmt: skip
+    return parse_claude_stream(_run_cli(command))
+
+
+def codex_search(query):
+    """Codex's native web search for `query`: [{"title", "url", "snippet"}] in its rank order.
+    `codex exec` with search on, a read-only sandbox, no user config (so no MCP servers) and no
+    saved session."""
+    command = [
+        "codex", "--search", "exec", "--json", "--ephemeral", "--ignore-user-config",
+        "--skip-git-repo-check", "--sandbox", "read-only", NATIVE_PROMPT + query,
+    ]  # fmt: skip
+    return parse_codex_stream(_run_cli(command))
+
+
+NATIVE_SEARCHES = {"claude": claude_search, "codex": codex_search}
+
+
+def _run_cli(command):
+    run = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=NATIVE_TIMEOUT_SECONDS,
+        cwd=tempfile.gettempdir(),
+    )
+    if run.returncode != 0:
+        raise RuntimeError(
+            f"{command[0]} exited {run.returncode}: {run.stderr.strip()[-200:]}"
+        )
+    return run.stdout
+
+
+def parse_claude_stream(stream):
+    """Hits from the first WebSearch tool result in a `claude -p` stream-json transcript.
+
+    >>> result = 'Web search results for query: "kopi"\\n\\nLinks: [{"title":"Kopi","url":"https://w.org/Kopi"}]\\n\\nKopi is...'
+    >>> line = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": result}]}})
+    >>> parse_claude_stream(line)
+    [{'title': 'Kopi', 'url': 'https://w.org/Kopi'}]
+    """
+    for line in stream.splitlines():
+        event = json.loads(line) if line.startswith("{") else {}
+        if event.get("type") != "user":
+            continue
+        for block in event["message"].get("content", []):
+            if not isinstance(block, dict) or block.get("type") != "tool_result":
+                continue
+            content = block.get("content", "")
+            text = (
+                content
+                if isinstance(content, str)
+                else "".join(part.get("text", "") for part in content)
+            )
+            if block.get("is_error"):
+                raise RuntimeError(f"WebSearch error: {text[:200]}")
+            start = text.find("Links: ")
+            if start == -1:
+                raise RuntimeError("WebSearch result had no Links list")
+            links, _ = json.JSONDecoder().raw_decode(text, start + len("Links: "))
+            return [
+                {"title": link.get("title", ""), "url": link["url"]}
+                for link in links[:HITS_PER_QUERY]
+            ]
+    raise RuntimeError("the model made no WebSearch call")
+
+
+def parse_codex_stream(stream):
+    """Hits from the first completed web_search item in a `codex exec --json` stream.
+
+    >>> item = {"type": "web_search", "results": [{"title": "Kopi", "url": "https://w.org/Kopi", "snippet": "Coffee."}]}
+    >>> parse_codex_stream(json.dumps({"type": "item.completed", "item": item}))
+    [{'title': 'Kopi', 'url': 'https://w.org/Kopi', 'snippet': 'Coffee.'}]
+    """
+    for line in stream.splitlines():
+        event = json.loads(line) if line.startswith("{") else {}
+        if event.get("type") in ("error", "turn.failed"):
+            raise RuntimeError(f"codex: {json.dumps(event)[:200]}")
+        item = event.get("item", {})
+        if event.get("type") == "item.completed" and item.get("type") == "web_search":
+            return [
+                {
+                    "title": hit.get("title", ""),
+                    "url": hit["url"],
+                    "snippet": hit.get("snippet", "")[:300],
+                }
+                for hit in item.get("results", [])[:HITS_PER_QUERY]
+            ]
+    raise RuntimeError("the model made no web search call")
+
+
+def log_union(item, discovery, mode, pages_read=(), skipped=()):
+    """One web-log line with the search-to-page mapping, without query text or full URLs."""
+    queries = item["queries"]
+    query_ids = {query: _hash(query) for query in queries}
+
+    def scrub(text):
+        for query in queries:
+            text = text.replace(query, f"<query {query_ids[query]}>")
+        return text
+
+    providers = {
+        name: {
+            "status": state["status"],
+            "queries": [
+                {
+                    "query": query_ids[entry["query"]],
+                    "status": entry["status"],
+                    "hits": entry["hits"],
+                    **({"reason": scrub(entry["reason"])} if "reason" in entry else {}),
+                    **({"tier": entry["tier"]} if "tier" in entry else {}),
+                }
+                for entry in state["queries"]
+            ],
+        }
+        for name, state in discovery["providers"].items()
+    }
+    web_gate._write_log(
+        {
+            "event": "SearchUnion",
+            "tool_use_id": f"web-facts-{uuid.uuid4().hex[:12]}",
+            "mode": mode,
+            "item": _hash(str(item["id"])),
+            "providers": providers,
+            "coverage": coverage(discovery),
+            "results": [
+                {
+                    "url": _url_for_log(result["url"]),
+                    "found_by": result["found_by"],
+                    "ranks": [
+                        [hit["provider"], query_ids[hit["query"]], hit["rank"]]
+                        for hit in result["hits"]
+                    ],
+                    "read": result["url"] in pages_read,
+                }
+                for result in discovery["results"]
+            ],
+            "dedup": [
+                {
+                    "kept": _url_for_log(d["kept"]),
+                    "merged": _url_for_log(d["merged"]),
+                    "provider": d["provider"],
+                    "rule": d["rule"],
+                }
+                for d in discovery["dedup"]
+            ],
+            "skipped_pages": [
+                {"url": _url_for_log(s["url"]), "reason": scrub(s["reason"])}
+                for s in skipped
+            ],
+        }
+    )
+
+
+def _hash(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def _url_for_log(url):
+    """Scheme, host and path only: query strings can carry personal data.
+
+    >>> _url_for_log("https://a.com/p?email=x@y.z#top")
+    'https://a.com/p'
+    """
+    parts = urllib.parse.urlsplit(url)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def personal_search(query, neko):
+    """The owner's search for `query`: Google in Neko, else SearXNG. Returns (hits, reason, status, tier).
+    `neko["down"]` holds why Neko is off for the rest of the run, once a challenge or failure turns it off.
+    A fallback that works is "ok", with the reason it fell back."""
+    if not neko["down"]:
+        hits, why = google_search(query)
+        if why is None:
+            return hits, None, "ok", "neko"
+        neko["down"] = why
+    hits, error = search(query)
+    if error:
+        return (
+            [],
+            f"Google in Neko: {neko['down']}; SearXNG: {error}"[:300],
+            "failed",
+            "searxng",
+        )
+    return hits, f"Google in Neko {neko['down']}"[:300], "ok", "searxng"
+
+
+def google_search(query):
+    """Google's hits for `query` in Neko, through the gate as a Google search: (hits, None) or ([], why not)."""
+    url = f"https://www.google.com/search?{urllib.parse.urlencode({'q': query})}"
+    text, reason = _through_gate(
+        "mcp__neko-browser__browser_navigate",
+        {"url": url},
+        lambda: _run_google_helper(url),
+    )
+    if text is None:
+        return [], reason or "no result"
+    page = json.loads(text)
+    if page.get("challenge"):
+        web_gate._notify(
+            "Google challenge in Neko",
+            f"web-facts left the tab open for you: {web_gate.NEKO_VIEWER_URL}",
+        )
+        return [], "showed a challenge (tab left open in Neko)"
+    return page["hits"], None
+
+
+def _run_google_helper(url):
+    run = subprocess.run(
+        ["node", str(GOOGLE_HELPER), url],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=GOOGLE_TIMEOUT_SECONDS,
+    )
+    if run.returncode != 0:
+        raise RuntimeError(f"Neko unreachable or slow: {run.stderr.strip()[-150:]}")
+    return run.stdout
+
+
+def search(query):
+    """SearXNG hits for `query` and None, or ([], why it failed)."""
+    tool_input = {"query": query}
+    text, reason = _through_gate(
+        "mcp__searxng__searxng_web_search",
+        tool_input,
+        lambda: _get_json(
+            f"{SEARXNG_URL}?{urllib.parse.urlencode({'q': query, 'format': 'json'})}"
+        ),
+    )
+    if text is None:
+        return [], reason or "no result"
+    results = json.loads(text)["results"]
+    hits = [
+        {
+            "title": hit.get("title", ""),
+            "url": hit["url"],
+            "snippet": hit.get("content", "")[:300],
+        }
+        for hit in results[:HITS_PER_QUERY]
+    ]
+    return hits, None
+
+
+def read_page(url):
+    """(markdown, None), or (None, why it was skipped)."""
+    text, reason = _through_gate(
+        "mcp__crawl4ai__md", {"url": url, "f": "fit"}, lambda: _crawl(url, "fit")
+    )
+    if text is not None and len(web_gate._page_text_of(text)) < MIN_PAGE_CHARS:
+        text, reason = _through_gate(
+            "mcp__crawl4ai__md", {"url": url, "f": "raw"}, lambda: _crawl(url, "raw")
+        )
+    if text is None:
+        return None, reason
+    markdown = web_gate._page_text_of(text)
+    if len(markdown) < MIN_PAGE_CHARS:
+        return None, "empty page"
+    return markdown, None
+
+
+def _through_gate(tool_name, tool_input, fetch):
+    """Run fetch() under the web gate as if it were that tool call.
+
+    Returns (result text, None) or (None, the gate's or the fetch's reason). A cache hit
+    returns the saved copy; a pace refusal waits and asks again.
+    """
+    call = web_gate.describe_call(tool_name, tool_input)
+    call_id = f"web-facts-{uuid.uuid4().hex[:12]}"
+    while True:
+        refusal = web_gate.before_call(call, call_id)
+        if refusal is None:
+            break
+        if refusal.startswith(GATE_CACHED):
+            saved = (web_gate.CACHE_DIR / f"{call.cache_key}.md").read_text(
+                encoding="utf-8"
+            )
+            return saved.split("\n", 1)[
+                1
+            ], None  # drop the "<!-- web cache ... -->" header
+        if refusal.startswith(GATE_BUSY):
+            time.sleep(BUSY_RETRY_SECONDS)
+            continue
+        if GATE_NEKO_ONLY in refusal:
+            return None, NEKO_ONLY
+        return None, refusal.split(". ")[0]  # resting site
+    text, failed = None, True
+    try:
+        text = fetch()
+        failed = False
+        return text, None
+    except Exception as error:  # noqa: BLE001  a dead page must not stop the other items
+        return None, f"fetch failed: {error}"
+    finally:
+        web_gate.after_call(call, call_id, text or "", failed)
+
+
+def extract_answer(ask, results, pages):
+    snippets = "\n".join(
+        f"- {hit['title']} ({hit['url']}): {hit.get('snippet', '')}"
+        for result in results
+        for hit in result["hits"][:1]
+    )
+    page_blocks = "\n\n".join(
+        f"=== PAGE {url} ===\n{text}" for url, text in pages.items()
+    )
+    question = f"Question: {ask}\n\nSearch snippets:\n{snippets}\n\n{page_blocks}"
+    reply = _post_json(
+        OLLAMA_URL,
+        {
+            "model": MODEL,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},
+            "messages": [
+                {"role": "system", "content": EXTRACT_PROMPT},
+                {"role": "user", "content": question},
+            ],
+        },
+    )
+    try:
+        return json.loads(reply["message"]["content"])
+    except ValueError:
+        return {
+            "answer": None,
+            "facts": [],
+            "against": None,
+            "found": False,
+            "error": "model reply was not JSON",
+        }
+
+
+def _crawl(url, mode):
+    token = next(
+        line.split("=", 1)[1].strip()
+        for line in CRAWL4AI_ENV_FILE.read_text().splitlines()
+        if line.startswith("CRAWL4AI_API_TOKEN=")
+    )
+    return json.dumps(
+        _post_json(
+            CRAWL4AI_URL, {"url": url, "f": mode}, {"Authorization": f"Bearer {token}"}
+        )
+    )
+
+
+def _get_json(url):
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return response.read().decode()
+
+
+def _post_json(url, body, headers=None):
+    request = urllib.request.Request(
+        url,
+        json.dumps(body).encode(),
+        {"content-type": "application/json", **(headers or {})},
+    )
+    with urllib.request.urlopen(request, timeout=600) as response:
+        return json.load(response)
+
+
+if __name__ == "__main__":
+    main()

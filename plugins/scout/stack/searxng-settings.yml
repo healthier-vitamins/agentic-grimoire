@@ -1,0 +1,41 @@
+# SearXNG settings for scout, on top of SearXNG's defaults. `scout setup` copies this to
+# ~/.config/scout/searxng/settings.yml with a fresh secret key; edit that copy, not this one.
+use_default_settings: true
+search:
+  safe_search: 0
+  default_lang: "en"
+  formats:
+    - html
+    - json
+server:
+  secret_key: "__SECRET_KEY__"
+  base_url: "http://localhost:8888/"
+  limiter: false
+  public_instance: false
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: true  # 2026-11-29: returned pages unrelated to the query
+  - name: qwant
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: brave
+    disabled: true  # searxng#6971: Brave web cloaks result URLs, every link dead
+  - name: yandex
+    disabled: false
+  - name: google news
+    disabled: true
+  - name: google videos
+    disabled: true
+  - name: google images
+    disabled: true
+  - name: google scholar
+    disabled: true
+  - name: qwant news
+    disabled: true
+  - name: qwant images
+    disabled: true
+  - name: qwant videos
+    disabled: true
