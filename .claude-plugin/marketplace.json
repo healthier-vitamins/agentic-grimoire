@@ -16,6 +16,7 @@
         "./skills/codewalk",
         "./skills/compass",
         "./skills/dry-run",
+        "./skills/ensure-poteto",
         "./skills/inspection",
         "./skills/keystone",
         "./skills/keystone-react",
