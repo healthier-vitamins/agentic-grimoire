@@ -1,6 +1,6 @@
 ---
 name: inspection
-description: Inspect finished work against the real app and database, and publish exhibits, one per claim, with a defect list of every bug, error and unexpected row the run found.
+description: Check claims and business rules against the running app and database, then publish evidence and defects.
 argument-hint: "[scope with a tally, or the work just finished]"
 disable-model-invocation: true
 ---
@@ -9,7 +9,7 @@ Goal: prove each Done claim against the real thing, and show the proof and every
 
 ## Exhibits
 
-One **exhibit** per claim, followed by three points: **Claim**, **Look at** (the cell, row or spot on screen), **Verdict** (Pass or Fail).
+One **exhibit** per claim, followed by three points: **Claim**, **Look at** (the cell, row or spot on screen), **Verdict** (PASS, FAIL or PARTIAL).
 
 **Screen exhibit.** A screenshot of the running app at the moment that proves the claim.
 
@@ -22,6 +22,14 @@ One **exhibit** per claim, followed by three points: **Claim**, **Look at** (the
 - an **Expected** column beside each checked field, naming its source (`buyerTeam`: expected `Sales`, from `user.team`); a mismatched cell is red
 - expected and actual row counts
 - before and after values, when the run changes existing rows
+
+## Business rules
+
+For claims that affect business behaviour, cite the applicable rule from the user's request, ticket, spec, policy or data dictionary. Derive expected outcomes independently of the implementation and its tests. Include a case for each condition and exception, even when the tally omits it. If no business rule applies, state why and continue with the other checks.
+
+Vary one deciding input at a time in the real app. For a threshold, check just below, at and just above it. For field restrictions, use permitted test records with each protected field populated alone. Compare allowed and denied users. Inspect the full response body even on success, including values the screen hides. Check stored rows and exports separately when the rule covers them, subject to Database access below.
+
+**Rule exhibit.** For each case, show the source, inputs, expected and observed results at each applicable layer. Use field names and presence or absence in place of sensitive values throughout the report. Mark a mismatch **FAIL**. List missing or conflicting requirements and untested cases under **Unproven** with the reason and the check that would settle them. Use **PARTIAL** for incomplete claims unless a failure already makes them **FAIL**. Reserve **PASS** for complete matches.
 
 ## Defects
 
@@ -56,10 +64,10 @@ Fixes for defects happen in those new chats, so this inspection stays a record o
 
 ## Steps
 
-1. **List claims.** Take the tally's Done and In progress rows, or the work just finished. Done when: every claim has an ID and a planned exhibit type.
+1. **List claims.** Take the tally's Done and In progress rows, or the work just finished. Apply Business rules above. Done when: every claim has an ID and a planned exhibit type, and every applicable rule has its cases listed.
 2. **Mark the baseline.** Before driving the app, record the start time, each log file's current length, and, for each table the run will touch, its row count and highest ID. Done when: every touched table and log has a baseline.
 3. **Drive the real app.** First find which screen is live for this user: read the feature flags and settings that choose it (a version setting, an answer mode), and drive that screen. When the app is not running, start it with the project's run or verify skill, then drive it with Playwright. When it cannot start, stop the inspection and report BLOCKED with the start command and its error; a code read never stands in for the screen. Use real searches and real sign-ins; a mock only when the claim is about the mock, or to force an error state for Edges (label it in **How the app was run**). Take the screen exhibits; log every screen bug you see. Done when: every screen claim has its screenshot of the live screen, or the inspection is BLOCKED.
-4. **Take data exhibits.** Done when: every data claim has an exhibit.
+4. **Take data and rule exhibits.** Done when: every data claim has an exhibit and every rule case has evidence or an entry under Unproven.
 5. **Sweep for defects.** Run every check in Defects. Done when: every Defects category is marked clean, listed with its defects, or not checked with the reason, and every defect has its exhibit and four points.
 6. **Build and publish the report.** Copy `report-template.html` into the scratchpad, fill it with every screenshot embedded as a data URI so the page stands alone, and print it with Playwright: `page.pdf({ format: "A4", printBackground: true })`. Crop contact data and other sensitive fields out of every screenshot. Sections, in this order:
    1. Title (the epic or feature), in the heading and in `<title>`, then one sub line: branch, ticket, date, database, run start time, and whether any tracked file changed.
