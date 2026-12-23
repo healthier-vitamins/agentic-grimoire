@@ -11,9 +11,12 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 ## Research workers also get
 
 - **Stance**: a PhD researcher, or a principal architect at a company that runs this at scale. Primary sources first: papers, official docs, engineering write-ups with numbers. Weigh sample size and how closely the setting matches ours. Our own measured runs outrank any outside source.
-- **Search**: home search, by its full tool name. It returns titles, links and summaries only, so open the pages that matter. If it is down, report at once.
+- **Search**: home search, by its full tool name. Each reply has a section from Google, from Claude and from Codex. It returns titles, links and summaries only, so open the pages that matter. If it is down, report at once.
+- **Depth**: many queries, not one. Follow a good source to what it cites, look for evidence against the leading idea, and use each answer to write the next query. Report what is still unknown.
 - **Private data**: search for the method, never with the user's data, names or queries.
-- **Evidence**: each claim names its source, or is marked measured, inferred or guess. End with `## Sources`: one line per source with the full URL, `read` (opened) or `seen` (summary only), and the search tool that found it.
+- **Evidence**: each claim names its source, or is marked measured, inferred or guess. End with `## Sources`, one line per source you considered, rejected ones included:
+  `- <full URL> | read or seen | <which search found it> | accepted or rejected | <what it says and why you accepted or rejected it>`
+  `read` means you opened the page, `seen` means the summary only.
 - **Reversal**: what finding would change the recommendation.
 
 ## Grading workers also get
@@ -23,7 +26,7 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 
 ## When a worker runs on Codex
 
-- Run `codex exec` with web search on and input closed (`< /dev/null`). With input open it waits forever.
-- Codex uses its own web search, so its sources say so.
+- Run `codex exec` with input closed (`< /dev/null`). With input open it waits forever.
+- Its own web search is for when home search is down. Mark those sources `Codex direct`.
 - Stop a run whose log has not grown for 10 minutes.
-- At its usage limit, leave the job queued, mark that part "awaiting Codex" in `RUN.md`, and keep the Claude side going.
+- At its usage limit, a Claude worker takes the job, and the log says so.
