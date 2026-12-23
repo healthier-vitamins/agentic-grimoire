@@ -42,7 +42,7 @@ For the personal skills, install `personal@agentic-grimoire` the same way. For t
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s charrette chat-id codemap codetrail codewalk compass dry-run ensure-poteto inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
+  -s charrette chat-id codemap codetrail codewalk compass crucible dry-run ensure-poteto inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -160,6 +160,7 @@ In ~/.claude/settings.json, delete "codex *" from sandbox.excludedCommands.
 | inspection | Proves finished work against the real app and database. One exhibit per claim (screenshots, and database rows with the query, readable references and an Expected column), then every bug, error, failing test and unexpected row the run found, each with its cause and a prompt for a new chat. Publishes one report as an artifact, and prints it to PDF. |
 | watermark | Turn uncommitted work into clean atomic conventional commits for user to review code easily. Never pushes. |
 | scribe | Write for one reader, in plain linked sentences. Mechanism over concept, length borrowed from the document, and a cleanup pass against AI tells. |
+| crucible | Solves a problem whose best answer is not known yet. Agrees the plan with you through a tally, rounds of questions and a dry run, then loops on its own: web research, prototypes, tests, and keeps only what beats today's version. Checks your web search first and tells you when it is down. The chat stays the orchestrator: subagents, Codex or new chats do the work and report back to it. Needs `pstack` and the `tether` connector. Claude Code only. |
 | ensure-poteto | Loads `poteto-mode` from the installed `pstack` plugin when the chat does not hold it yet, and leaves it alone when it does. Offers to install `pstack` if it is missing. Claude Code only. |
 | chat-id | Print the current Codex or Claude Code chat's session ID. |
 
@@ -288,6 +289,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 **Tracking work**
 - Where the scope stands: `tally`
 - Approve the plan before development: `dry-run`
+- Research, prototype and test in a loop until something wins: `crucible <problem>`
 - Prove it works, with every defect listed: `inspection`
 
 **Shipping**
