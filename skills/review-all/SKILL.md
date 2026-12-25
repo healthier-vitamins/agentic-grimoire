@@ -21,17 +21,17 @@ Run the reviews below on one shared diff and report each one's findings. This is
   done
   ```
 
-- Spec: the repo's plan file (`PLAN.md`, or the spec the commits name), if one exists.
+- Rule sources: the user's request, the repo's plan file (`PLAN.md`), and any spec, ticket, policy or data dictionary that the request, branch name, commits or PR description points to. Open each one you can reach and list any you can't. Use a commit message as a source only when nothing better exists, and say so, because the author of the code wrote it.
 
 When the diff file is empty, report "No changes to review" and stop.
 
-**Done when:** the fixed point resolves, and you hold the diff file's path, the list of changed files in it (`grep '^diff --git' "$review_diff"`) and the spec path, or you reported that there are no changes.
+**Done when:** the fixed point resolves, and you hold the diff file's path, the list of changed files in it (`grep '^diff --git' "$review_diff"`) and the rule sources, or you reported that there are no changes.
 
 ## 2. Run the reviewers
 
 Run the first three one after another, giving each the diff file. Invoke each with the Skill tool; in a harness without one (Codex), read the skill's `SKILL.md` and follow it. A reviewer that is not installed gets a recorded skip, "skipped: not installed". Each report names the files it reviewed.
 
-1. `mattpocock-skills:code-review`: pass the fixed point and the spec path.
+1. `mattpocock-skills:code-review`: pass the fixed point and the rule sources.
 2. `ponytail:ponytail-review`.
 3. `security-review`: only when the diff touches a trust boundary: auth or sign-in, secrets or tokens, permissions or tool gates, or input from outside (web pages, chat messages, HTTP requests, tool results, files the user uploads). Otherwise record "skipped: no trust boundary in the diff" and the files you checked.
 4. Conventions audit: run it yourself with the steps in section 3. It is not a separate skill.
@@ -66,11 +66,21 @@ When a change departs from a convention that a senior would expect but the check
 
 ## 4. Validate business rules
 
-For each behaviour the diff affects, cite the rule in the user's request, ticket, spec, policy or data dictionary. Derive expected outcomes independently of the implementation and its tests. Where sources conflict or a rule is missing, record the question that would settle it.
+For each behaviour the diff affects, cite the rule from the rule sources in section 1. Derive expected outcomes independently of the implementation and its tests. Where sources conflict or a rule is missing, record the question that would settle it.
 
 - Map each required field, condition and exception to the code that decides the outcome. Match by meaning across layers. Follow relevant calls into unchanged code and distinguish existing defects from regressions.
 - Try to disprove each assumption. Check just below, at and just above a threshold. For field restrictions, populate each protected field alone and trace what an allowed and a denied user would receive. Check storage, responses, exports and display separately wherever the rule applies.
 - Identify the test that would fail if each condition were dropped. Flag missing coverage separately from a rule violation. A test that builds its expectations from the same production list can miss the same omission.
+
+Report each violated rule in this form, with the severities from section 3:
+
+```
+[SEVERITY] path:line — <rule broken>
+  Source: <where the rule is written>
+  Expected: <outcome the rule requires>
+  Actual: <outcome the code gives>
+  Fix: <concrete change>
+```
 
 **Done when:** the business rules section lists each rule, source, expected outcome, code evidence and test coverage. Mark each rule **clear**, **violated** or **unproven**. Give the missing evidence for unproven cases. If the diff touches no business rule, state why it is **not applicable**.
 
