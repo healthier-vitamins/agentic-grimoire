@@ -597,3 +597,69 @@ def test_ending_run_code_stops_the_warden_and_passes_on_its_notes(
     assert not list(tmp_path.glob("t9.*"))
     with web_gate._locked_state() as state:
         assert state["in_flight"] == {}
+
+
+def searxng_event(**extra):
+    return {
+        "hook_event_name": "PreToolUse",
+        "session_id": "s1",
+        "tool_name": "mcp__searxng__searxng_web_search",
+        "tool_use_id": "t1",
+        "tool_input": {"query": "usb dac"},
+        **extra,
+    }
+
+
+def searxng_denial(event, monkeypatch, capsys):
+    """Why the hook refuses this SearXNG search, or None when it lets it through."""
+    monkeypatch.setattr(web_gate, "HOOK_EVENT", {})
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(json.dumps(event)))
+    web_gate.main()
+    printed = capsys.readouterr().out
+    if not printed:
+        return None
+    return json.loads(printed)["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_searxng_is_sent_to_google_in_neko_while_neko_is_up(clock, monkeypatch, capsys):
+    monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
+    denial = searxng_denial(searxng_event(), monkeypatch, capsys)
+    assert "https://www.google.com/search?q=" in denial
+    curl = searxng_event(
+        tool_name="Bash",
+        tool_input={"command": "curl -s 'http://localhost:8888/search?q=usb+dac'"},
+    )
+    assert "Google in Neko" in searxng_denial(curl, monkeypatch, capsys)
+
+
+def test_searxng_runs_when_neko_is_down_or_a_subagent_asks(clock, monkeypatch, capsys):
+    monkeypatch.setattr(web_gate, "_neko_is_up", lambda: False)
+    assert searxng_denial(searxng_event(), monkeypatch, capsys) is None
+    monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
+    subagent = searxng_event(agent_id="a1", tool_use_id="t2")
+    assert searxng_denial(subagent, monkeypatch, capsys) is None
+
+
+def test_searxng_runs_while_a_google_challenge_waits(clock, monkeypatch, capsys):
+    monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
+    asked = "https://www.google.com/search?q=usb+dac"
+    challenged = neko_event(
+        "navigate", asked, f"https://www.google.com/sorry/index?continue={asked}"
+    )
+    assert "google.com is showing a challenge" in run_hook(
+        challenged, monkeypatch, capsys
+    )
+    assert searxng_denial(searxng_event(), monkeypatch, capsys) is None
+    clock.pause(web_gate.WAITING_CHALLENGE_SECONDS + 1)
+    assert searxng_denial(searxng_event(), monkeypatch, capsys)
+
+
+def test_searxng_stands_in_for_a_while_after_a_failed_google_load(
+    clock, monkeypatch, capsys
+):
+    monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
+    google = neko_visit("https://www.google.com/search?q=usb+dac")
+    web_gate.after_call(google, "g1", "Error: Timeout", failed=True)
+    assert searxng_denial(searxng_event(), monkeypatch, capsys) is None
+    clock.pause(web_gate.GOOGLE_RETRY_SECONDS + 1)
+    assert searxng_denial(searxng_event(), monkeypatch, capsys)
