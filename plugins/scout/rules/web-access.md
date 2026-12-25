@@ -11,7 +11,7 @@ When a task needs the web, use the local tools below before the remote ones. Mov
    In a signed-out Chrome the links come back as `https://www.google.com/goto?url=...`, which only redirect. Cite and read the page you land on after `browser_navigate` to the link, not the Google link (`web-facts` resolves them itself).
 
    If Google shows a challenge, leave that tab for the user and use SearXNG for the rest of the task.
-2. **SearXNG MCP** (`mcp__searxng__*`), a local metasearch server at `localhost:8888`. Use it when Neko is unavailable, when Google shows a challenge, and in an agent that has no Neko connection of its own. It returns links and snippets only. A result that reports rate-limited or suspended engines but still has useful links is fine; it is not a reason to fall back.
+2. **SearXNG MCP** (`mcp__searxng__*`), a local metasearch server at `localhost:8888`. Use it when Neko is unavailable, when Google shows a challenge, and in an agent that has no Neko connection of its own. In the main session the web gate refuses it at any other time. It returns links and snippets only. A result that reports rate-limited or suspended engines but still has useful links is fine; it is not a reason to fall back.
 3. **Built-in WebSearch**: use it when both fail or return nothing useful.
 
 Results are links and snippets only, so read the promising ones with the steps under "Reading a page". Run at most 2 searches at a time, on any engine.
