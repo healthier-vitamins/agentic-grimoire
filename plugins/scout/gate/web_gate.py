@@ -25,6 +25,7 @@ import os
 import random
 import re
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -165,6 +166,9 @@ GOOGLE_SEARCH = re.compile(
 GOOGLE_CHALLENGE_URL = re.compile(
     r"^https?://([a-z0-9-]+\.)*google\.[a-z.]+/sorry/", re.IGNORECASE
 )
+NEKO_CDP_ADDRESS = ("127.0.0.1", 9222)
+GOOGLE_RETRY_SECONDS = 15 * 60  # after a failed Google load, SearXNG may stand in
+WAITING_CHALLENGE_SECONDS = 86400
 NEKO_VIEWER_URL = os.environ.get("SCOUT_NEKO_VIEWER") or _scout_setting(
     "neko", "viewer_url", "http://localhost:8090"
 )
@@ -213,7 +217,7 @@ class WebCall:
 
 @dataclass(frozen=True)
 class Refusal:
-    decision: str  # "resting", "cached", "neko_only", or "busy"
+    decision: str  # "google_first", "resting", "cached", "neko_only", or "busy"
     message: str
 
 
@@ -229,7 +233,9 @@ def main():
         return
     event = json.load(sys.stdin)
     HOOK_EVENT.update(
-        session_id=event.get("session_id"), tool_use_id=event.get("tool_use_id")
+        session_id=event.get("session_id"),
+        tool_use_id=event.get("tool_use_id"),
+        agent_id=event.get("agent_id"),  # set only inside a subagent
     )
     tool_name = NEKO_EXTRA_SERVER.sub("mcp__neko-browser__", event.get("tool_name", ""))
     hook_event = event.get("hook_event_name")
@@ -483,7 +489,11 @@ def challenge_handover(url, title, page_text, report, tool_use_id):
     expired = []
     with _locked_state() as state:
         waiting = state.setdefault("waiting", {})
-        for stale in [w for w, e in waiting.items() if _clock() - e["since"] > 86400]:
+        for stale in [
+            w
+            for w, e in waiting.items()
+            if _clock() - e["since"] > WAITING_CHALLENGE_SECONDS
+        ]:
             expired.append((stale, waiting.pop(stale)))
         was_waiting = site in waiting
         entry = waiting.setdefault(
@@ -618,7 +628,8 @@ def before_call(call, tool_use_id, max_wait=MAX_WAIT_SECONDS):
     """Refuse the call with a message, or wait until it may start and return None."""
     asked_at = _clock()
     refusal = (
-        _resting_refusal(call)
+        _google_first_refusal(call)
+        or _resting_refusal(call)
         or _cache_refusal(call)
         or _neko_only_refusal(call)
         or _wait_for_turn(call, tool_use_id, max_wait)
@@ -642,6 +653,8 @@ def after_call(call, tool_use_id, result_text, failed):
     blocked = not call.watched and _looks_blocked(call, result_text)
     with _locked_state() as state:
         state["in_flight"].pop(tool_use_id, None)
+        if call.kind == "search" and call.watched:
+            state["google_failed_at"] = _clock() if failed else 0
         if blocked:
             for site in call.sites:
                 _trip_breaker(state, site)
@@ -714,7 +727,54 @@ def _normalize_url(url):
     )
 
 
-# --- before the call: resting sites, cache hits, pacing ---------------------------
+# --- before the call: Google first, resting sites, cache hits, pacing ---------------
+
+
+def _google_first_refusal(call):
+    """Send the main session's SearXNG search to Google in Neko, the first choice.
+
+    SearXNG still runs when Google in Neko is down, failing or challenged. Two callers are
+    not checked: a subagent, because the hook cannot see whether it was given a Neko
+    connection, and web-facts, which tries Google itself and has no hook event.
+    """
+    is_searxng = call.kind == "search" and not call.watched
+    is_main_session = HOOK_EVENT.get("session_id") and not HOOK_EVENT.get("agent_id")
+    if not is_searxng or not is_main_session:
+        return None
+    if _google_is_blocked() or not _neko_is_up():
+        return None
+    return Refusal(
+        "google_first",
+        "Search with Google in Neko instead: it is up and SearXNG is only its fallback. "
+        "In your own tab (browser_tabs new), call browser_navigate with "
+        "https://www.google.com/search?q=<query>, then read the results with "
+        "browser_evaluate, as the web rule's Searching section shows. Load the mcp__neko-browser__ tools with "
+        "ToolSearch if they are deferred. If Google fails or shows a challenge there, "
+        "this gate lets SearXNG through. If this session has no Neko tools at all, use "
+        "the built-in WebSearch and tell the user.",
+    )
+
+
+def _google_is_blocked():
+    """True while a Google challenge waits for the user, or just after a failed load."""
+    with _locked_state() as state:
+        failed_at = state.get("google_failed_at", 0)
+        waiting = state.get("waiting", {})
+    if _clock() - failed_at < GOOGLE_RETRY_SECONDS:
+        return True
+    for site, challenge in waiting.items():
+        is_recent = _clock() - challenge["since"] < WAITING_CHALLENGE_SECONDS
+        if site.startswith("google.") and is_recent:
+            return True
+    return False
+
+
+def _neko_is_up():
+    try:
+        socket.create_connection(NEKO_CDP_ADDRESS, timeout=1).close()
+    except OSError:
+        return False
+    return True
 
 
 def _resting_refusal(call):
