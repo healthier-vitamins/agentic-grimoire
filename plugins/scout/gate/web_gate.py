@@ -107,7 +107,8 @@ BOT_CHALLENGE = re.compile(
 # "CAPTCHA=false", so only whole challenge phrases count there.
 CHALLENGE_PHRASE = re.compile(
     r"verify you are human|are you a robot|prove your humanity|just a moment\.\.\."
-    r"|attention required|request unsuccessful|access denied|press (&|and) hold",
+    r"|attention required|request unsuccessful|access denied|press (&|and) hold"
+    r"|unusual traffic from your computer",
     re.IGNORECASE,
 )
 NAVIGATE_TOOL = "mcp__neko-browser__browser_navigate"
@@ -159,6 +160,10 @@ NEKO_EXTRA_SERVER = re.compile(r"^mcp__neko[-_]browser(?:[-_]\d)?__")
 # A Google results page is a search, whichever tool loads it.
 GOOGLE_SEARCH = re.compile(
     r"^https?://(www\.|scholar\.)?google\.[a-z.]+/(search|scholar)\?", re.IGNORECASE
+)
+# Google's own challenge page; its tab title is only the address that was asked for.
+GOOGLE_CHALLENGE_URL = re.compile(
+    r"^https?://([a-z0-9-]+\.)*google\.[a-z.]+/sorry/", re.IGNORECASE
 )
 NEKO_VIEWER_URL = os.environ.get("SCOUT_NEKO_VIEWER") or _scout_setting(
     "neko", "viewer_url", "http://localhost:8090"
@@ -465,7 +470,11 @@ def challenge_handover(url, title, page_text, report, tool_use_id):
     if not call:
         return None
     helper_gave_up = helper_ran and _helper_gave_up(report)
-    looks_challenged = helper_gave_up or CHALLENGE_PHRASE.search(title)
+    looks_challenged = (
+        helper_gave_up
+        or CHALLENGE_PHRASE.search(title)
+        or GOOGLE_CHALLENGE_URL.search(url)
+    )
     if not helper_ran and not looks_challenged:
         looks_challenged = len(page_text) <= BLOCK_PAGE_MAX_CHARS and bool(
             CHALLENGE_PHRASE.search(page_text)
