@@ -558,6 +558,7 @@ def _run_cli(command):
     run = subprocess.run(
         command,
         check=False,
+        stdin=subprocess.DEVNULL,  # codex waits for an open stdin to close before it starts
         capture_output=True,
         text=True,
         timeout=NATIVE_TIMEOUT_SECONDS,
