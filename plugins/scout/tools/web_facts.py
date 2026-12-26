@@ -25,8 +25,8 @@ Discovery runs three searches at once for every query:
 The two native searches read the tool's raw result, so URLs and ranks are the search's own,
 not a model's retelling. They run on Anthropic's and OpenAI's servers, not the home IP, so
 the gate does not pace them. A native search is "unavailable" when its CLI is not on PATH or
---no-native is passed, and "skipped" for items with "native": false and for queries that
-carry an email address or a phone-like number.
+in ~/.local/bin, or --no-native is passed, and "skipped" for items with "native": false and
+for queries that carry an email address or a phone-like number.
 Hits from all three merge into one list, one entry per URL after the gate's URL
 normalisation (lower-case host, no "www.", no tracking params, no fragment) plus dropping
 cosmetic params (highlight, trk, ref). Each entry keeps every search's exact hit: query,
@@ -78,7 +78,7 @@ import web_gate
 
 # systemd services and cron often start without ~/.local/bin, where node, claude and codex can live.
 os.environ["PATH"] = os.pathsep.join(
-    [os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin")]
+    [os.environ.get("PATH") or os.defpath, str(Path.home() / ".local" / "bin")]
 )
 
 SEARXNG_URL = "http://localhost:8888/search"
