@@ -356,3 +356,15 @@ def test_a_service_without_local_bin_on_path_still_finds_the_commands(tmp_path):
         check=True,
     ).stdout.split()
     assert found == [str(commands / name) for name in ("node", "claude", "codex")]
+
+
+def test_a_native_search_does_not_wait_on_the_callers_open_stdin():
+    run_cat = "import sys; sys.path.insert(0, sys.argv[1]); import web_facts; web_facts._run_cli(['cat'])"
+    with subprocess.Popen(
+        [sys.executable, "-c", run_cat, str(WEB_FACTS_PATH.parent)],
+        stdin=subprocess.PIPE,
+    ) as caller:
+        try:
+            assert caller.wait(timeout=10) == 0
+        finally:
+            caller.stdin.close()
