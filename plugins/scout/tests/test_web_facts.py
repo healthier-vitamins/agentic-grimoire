@@ -338,19 +338,28 @@ def test_no_compare_and_the_config_switch_turn_native_search_off(monkeypatch):
     assert "config.toml" in web_facts.native_switch(["web-facts", "--compare", "q"])
 
 
-def test_a_service_without_local_bin_on_path_still_finds_the_commands(tmp_path):
+@pytest.mark.parametrize("callers_path", ["/nonexistent", ""])
+def test_a_service_without_local_bin_on_path_still_finds_the_commands(
+    tmp_path, callers_path
+):
     commands = tmp_path / ".local" / "bin"
     commands.mkdir(parents=True)
     for name in ("node", "claude", "codex"):
         (commands / name).write_text("#!/bin/sh\n")
         (commands / name).chmod(0o755)
+    # An empty PATH entry means the current folder, so a file there must not be picked.
+    current_folder = tmp_path / "current"
+    current_folder.mkdir()
+    (current_folder / "codex").write_text("#!/bin/sh\n")
+    (current_folder / "codex").chmod(0o755)
     lookup = (
         "import sys; sys.path.insert(0, sys.argv[1]); import web_facts, shutil;"
         "print(*map(shutil.which, ['node', 'claude', 'codex']), sep='\\n')"
     )
     found = subprocess.run(
         [sys.executable, "-c", lookup, str(WEB_FACTS_PATH.parent)],
-        env={"HOME": str(tmp_path), "PATH": "/nonexistent"},
+        env={"HOME": str(tmp_path), "PATH": callers_path},
+        cwd=current_folder,
         capture_output=True,
         text=True,
         check=True,
