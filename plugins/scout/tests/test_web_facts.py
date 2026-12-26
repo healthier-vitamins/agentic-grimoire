@@ -4,6 +4,8 @@ import doctest
 import importlib.machinery
 import importlib.util
 import json
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -334,3 +336,23 @@ def test_no_compare_and_the_config_switch_turn_native_search_off(monkeypatch):
         web_facts.web_gate, "_scout_setting", lambda section, key, default: False
     )
     assert "config.toml" in web_facts.native_switch(["web-facts", "--compare", "q"])
+
+
+def test_a_service_without_local_bin_on_path_still_finds_the_commands(tmp_path):
+    commands = tmp_path / ".local" / "bin"
+    commands.mkdir(parents=True)
+    for name in ("node", "claude", "codex"):
+        (commands / name).write_text("#!/bin/sh\n")
+        (commands / name).chmod(0o755)
+    lookup = (
+        "import sys; sys.path.insert(0, sys.argv[1]); import web_facts, shutil;"
+        "print(*map(shutil.which, ['node', 'claude', 'codex']), sep='\\n')"
+    )
+    found = subprocess.run(
+        [sys.executable, "-c", lookup, str(WEB_FACTS_PATH.parent)],
+        env={"HOME": str(tmp_path), "PATH": "/nonexistent"},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    assert found == [str(commands / name) for name in ("node", "claude", "codex")]
