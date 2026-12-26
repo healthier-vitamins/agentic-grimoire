@@ -59,6 +59,7 @@ answer's url per fact lets Claude spot-check.
 import functools
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -74,6 +75,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gate"))
 import web_gate
+
+# systemd services and cron often start without ~/.local/bin, where node, claude and codex can live.
+os.environ["PATH"] = os.pathsep.join(
+    [os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin")]
+)
 
 SEARXNG_URL = "http://localhost:8888/search"
 CRAWL4AI_URL = "http://localhost:11235/md"
