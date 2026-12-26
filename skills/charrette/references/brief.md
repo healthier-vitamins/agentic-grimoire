@@ -1,13 +1,14 @@
 # Brief template
 
-The first block holds the four fields `sketchbook` step 1 needs, and the Flow section gives it the places to draw. So `/sketchbook <brief>` starts without asking questions. Mark every fact with its source or as *assumed*.
+The first block holds the fields `sketchbook` step 1 needs, and the Flow section gives it the places to draw. So `/sketchbook <brief>` starts without asking questions. Mark every fact with its source or as *assumed*.
 
 ```markdown
 # <name>: brief
 
 ## For sketchbook
-- **Kind**: throwaway | app | site
+- **Kind**: throwaway | app | site | panel
 - **Core job**: <verb on a noun, the action repeated most>
+- **Questions**: <what users really ask or look up, most frequent first>
 - **Data shape**: <noun (~count): dates/states/places/people/money/parent/picture>, ...
 - **Who and how often**: <users, frequency, device>
 

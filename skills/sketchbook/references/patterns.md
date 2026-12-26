@@ -29,6 +29,27 @@ The core job breaks ties. A pattern hit by its "Ruled out by" column scores 0, a
 | Decision log | ADRs, a Notion decision database | Open choices with options and who backs which | Settle a choice | Choices already made |
 | Gallery | Pinterest, a moodboard | Visual items browsed for taste | Shortlist by eye | Items without pictures |
 
+## Diagrams
+
+For one picture inside a panel or a page. No diagram is good or bad on its own: the question and the data decide. Pick by "Fits when", then check "Fails when".
+
+| Diagram | Answers | Fits when | Fails when |
+|---|---|---|---|
+| Sorted bars, one row dark | Which is biggest, how does this one compare | 3 to 15 items on one unit | Steps with no amount: use a stepped line |
+| Line over a normal band | Is it changing, is it out of range | 4 or more dated readings of one measure | One or two readings: use a ruler |
+| Ruler with named zones | Is this value healthy, high, late | One value against known limits | No agreed limits |
+| Bars on a time axis | What is late, what covers today | Spans with a start and an end | Point events: use a dated line |
+| Dated line of events | What happened, in what order | 3 to 12 events with short titles | Dozens of events, or no dates |
+| Stepped line or staircase | How far along, how close, how many conditions met | 3 to 6 named levels in a real order | Levels with no order |
+| Tree with one dark path | Where does this sit, who owns it | A recorded parent for each child | A guessed link, or one parent with one child |
+| Flow | Where does a total come from and go | Uneven amounts splitting across 2 or 3 stages | A few equal bands, or many crossings |
+| Funnel | Where do people drop out | One group passing through ordered stages, each a part of the one before | Stages people skip, or separate groups |
+| Treemap | What makes up a large total | 10 or more parts in groups, sizes far apart | Few parts, or close sizes: use bars |
+| Waffle or dot grid | How big is this share | One share out of 100, for a general reader | Comparing several shares |
+| Small multiples | Which of these behaves differently | One measure over time for 4 to 20 groups | A small panel, or one group that matters |
+| Cross table | How do two categories combine | Readers who look up exact counts | A reader who needs one answer at a glance |
+| Map | Where is it, what is near | Distance or area changes the decision | Place names that change nothing: use a list |
+
 ## Worked examples
 
 - **Wedding admin board** (app):
