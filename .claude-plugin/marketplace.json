@@ -30,7 +30,21 @@
         "./skills/tally",
         "./skills/ticketsmith",
         "./skills/watermark"
-      ]
+      ],
+      "hooks": {
+        "SessionStart": [
+          {
+            "matcher": "compact|resume",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/crucible/scripts/run_link.py\" reload",
+                "timeout": 10
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "name": "personal",
