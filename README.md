@@ -24,7 +24,7 @@ Skills come in two groups. **Grimoire** is the default; **Personal** is fully op
 
 Install one way only, or every skill shows up twice.
 
-**As a plugin.** Skills are namespaced, for example `/grimoire:keystone`. In Claude Code the plugin also brings the `researcher`, `executor` and `Explore` agents.
+**As a plugin.** Skills are namespaced, for example `/grimoire:keystone`. You can also ask for any of them in plain words, such as "use crucible". In Claude Code the plugin also brings the `researcher`, `executor` and `Explore` agents.
 
 ```sh
 # Claude Code
