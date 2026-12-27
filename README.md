@@ -42,7 +42,7 @@ For the personal skills, install `personal@agentic-grimoire` the same way. For t
 
 ```sh
 npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex \
-  -s charrette chat-id codemap codetrail codewalk compass crucible dry-run ensure-poteto inspection keystone keystone-react oracle review-all scribe sketchbook skillsmith tally ticketsmith watermark
+  -s charrette chat-id codemap codetrail codewalk compass crucible dry-run ensure-poteto inspection keystone keystone-react oracle prune review-all scribe sketchbook skillsmith tally ticketsmith watermark
 ```
 
 Optional: add the personal skills too:
@@ -161,6 +161,7 @@ In ~/.claude/settings.json, delete "codex *" from sandbox.excludedCommands.
 | watermark | Turn uncommitted work into clean atomic conventional commits for user to review code easily. Never pushes. |
 | scribe | Write for one reader, in plain linked sentences. Mechanism over concept, length borrowed from the document, and a cleanup pass against AI tells. |
 | crucible | Solves a problem you don't know how to solve. Agrees the goal and plan with you, builds a first version, and has Claude and Codex evaluate it. While it falls short, each round searches the web for a better way, prototypes it and evaluates again, in `poteto-mode` every time. Runs until it works, you stop it, or an ending you set. The chat stays the orchestrator and workers report back to it. `crucible status` shows progress with sources, `crucible postmortem` reviews the run. Needs `pstack` and the `tether` connector. Claude Code only. |
+| prune | Finds what a finished build left behind in your agent setup, a repo, a server or the current chat. Shows one table with evidence and a way to restore each item, waits for your approval by name, then removes only that and checks everything still works. **Use after you finish building.** |
 | ensure-poteto | Loads `poteto-mode` from the installed `pstack` plugin when the chat does not hold it yet, and leaves it alone when it does. Offers to install `pstack` if it is missing. Claude Code only. |
 | chat-id | Print the current Codex or Claude Code chat's session ID. |
 
@@ -291,6 +292,7 @@ STORM is extremely heavy, but it provides the most detailed output compared to `
 - Approve the plan before development: `dry-run`
 - Solve something you don't know how to solve: `crucible <problem>`
 - Prove it works, with every defect listed: `inspection`
+- Clean up after the build: `prune`
 
 **Shipping**
 - Commits: `watermark`
