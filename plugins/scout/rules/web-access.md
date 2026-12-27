@@ -36,10 +36,17 @@ For deep research (a literature review, a comparison of many options, any task w
 
 ## Reading a page
 
+**Each search reads its own links.** The steps below are for links your own search found (Google in Neko, or SearXNG as its fallback) and for addresses the user gave you. In a `web-facts` chart, a page with "Yours" under "Found by" is yours, whoever else found it. For the rest:
+
+- **Links Codex found and you didn't**: Codex reads them. Run `web-facts --codex-read "QUESTION" URL [URL ...]` in Bash; it prints what each page says about the question, for about 40k Codex tokens a page. Don't send them to Crawl4AI or Neko. If Codex can't open one, say so in the answer.
+- **Links only Claude found**: read them with the built-in WebFetch.
+
+Read your own links first, and open the others only for a fact yours left out.
+
 1. **Crawl4AI MCP** (`mcp__crawl4ai__*`), a local Docker server at `localhost:11235`. It is the fastest, lightest option, so use it for every plain read. Use the `md` tool with `f: "fit"`. If `fit` returns empty or near-empty text, retry the same URL with `f: "raw"`: `fit`'s cleanup sometimes deletes a page's whole content, and `raw` keeps everything. Never use `f: "llm"`: it drops content in Crawl4AI 0.9.5.
 2. **Neko browser MCP** (`mcp__neko-browser__*`), patchright-mcp driving a real headful Google Chrome in the `neko` Docker container, which the user can watch live. Use it when the page needs clicks, forms, logged-in state, or JavaScript that Crawl4AI can't render, or when Crawl4AI is blocked. It is the first choice for interactive sites such as Google Maps, where Crawl4AI gets nothing.
 3. **TinyFish fetch** (`mcp__claude_ai_TinyFish__fetch_content`), free and remote. Use it when Neko is unavailable, and for public pages only: the URL is sent to a third party.
-4. **Built-in WebFetch**: the last resort.
+4. **Built-in WebFetch**: the last resort for your own links.
 
 **Neko-only sites.** `~/.config/web-gate/neko-sites.txt` lists sites that have shown bot challenges to automated readers (Klook, Reuters, CNN, ResearchGate, ...), plus TikTok and Instagram. Open those in Neko directly; the gate refuses Crawl4AI, curl and WebFetch on them. When a new site challenges an automated reader, the gate adds it to the list itself.
 
@@ -52,7 +59,7 @@ A web result over 30,000 characters arrives cut to its first 20,000, under a hea
 
 If a page is very large (tens of thousands of characters), shrink it before reading it by running `condense-url URL "what to keep"` in Bash. It uses Crawl4AI plus the system Ollama (`gemma4:12b`, port 11434), and takes about a minute.
 
-When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), reads pages with Crawl4AI and answers with the local model, all through the web gate, and prints one short line per item plus a chart of which search found what. `web-facts --compare "QUERY"` prints only that chart, in about 10 s. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
+When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), has each search read its own links (Crawl4AI for yours, Codex for Codex's, WebFetch for Claude's) and answers with the local model, and prints one short line per item plus a chart of which search found what. `web-facts --compare "QUERY"` prints only that chart, in about 10 s. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
 
 If the URL is already raw Markdown or a PDF (a docs page ending in `.md`, an arXiv PDF), fetch it with `curl -sL URL` in Bash instead of Crawl4AI: `fit` often comes back empty on these, and curl returns the file as is. Use `pdftotext` on a downloaded PDF.
 
