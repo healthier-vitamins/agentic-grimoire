@@ -45,7 +45,7 @@ Format each question as:
 **Round 1**
 
 1. **Purpose + leading word** — what the skill does in one sentence, pitched at the whole domain it serves rather than the scenario that prompted it, and the single pretrained concept that anchors it (*forge*, *triage*, *fog of war*). Propose a candidate.
-2. **Invocation** — model-invoked (agent can fire it; description costs context load every turn) or user-invoked (zero context load; the user's memory pays cognitive load). Recommend user-invoked unless the agent or another skill must reach it autonomously.
+2. **Invocation** — model-invoked (agent can fire it; description costs context load every turn) or user-invoked (zero context load; the user's memory pays cognitive load). Recommend model-invoked, so the user can ask for it in plain words. When it should fire only on request, the description ends "Use only when the user names <skill>."
 
 **Round 2** (depends on the purpose)
 

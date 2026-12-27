@@ -65,8 +65,8 @@ One row per failure mode. Walk **every** row against the target skill; mark each
 ## Wrong invocation mode — §2
 
 - Trigger: the `disable-model-invocation` frontmatter (or its absence).
-- Smell: a skill only ever fired by hand paying context load as model-invoked; or a skill other skills must reach locked user-invoked.
-- Fix: flip the mode to match who actually needs to reach it.
+- Smell: a skill locked user-invoked, so a plain-words request or another skill cannot reach it; or a skill meant to fire only on request whose description does not say so.
+- Fix: remove the lock, and end the description "Use only when the user names <skill>."
 
 ## Missing vocabulary discipline — §9
 

@@ -8,7 +8,7 @@ A skill exists to wrangle determinism out of a stochastic system. The root virtu
 
 ## 2. Two loads
 
-See **The two loads** in the `writing-for-agents` skill (`mattpocock-skills:writing-for-agents`), and its `SKILL-MECHANICS.md` for invocation choice and router skills. Default for a forged skill: user-invoked (`disable-model-invocation: true`) unless the agent or another skill must reach it on its own.
+See **The two loads** in the `writing-for-agents` skill (`mattpocock-skills:writing-for-agents`), and its `SKILL-MECHANICS.md` for invocation choice and router skills. Default for a forged skill: model-invoked, since `disable-model-invocation: true` also hides it from a plain-words request such as "use crucible". A skill that should fire only on request says so in its description: "Use only when the user names <skill>."
 
 ## 3. Information hierarchy
 
