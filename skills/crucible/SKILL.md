@@ -56,13 +56,13 @@ This chat is the **orchestrator** from the first message until the user ends tha
 1. **Load poteto-mode.** Follow `<skills>/ensure-poteto/SKILL.md`. The pstack files named below sit under the install path it finds. Done when: its text is in context.
 2. **Prove the search works.** Follow [Search check](#search-check), once from this chat and once from inside each kind of worker that will search, since a worker can lack a connector this chat has. Done when: each has returned a real result, or the user has chosen how to go on without it.
 3. **Tally.** Follow `<skills>/tally/SKILL.md` for the scope. Done when: the table is shown.
-4. **Drill the plan.** Ask in rounds: every question whose prerequisites are settled, numbered, each with your recommended answer. The user may not know what a good solution looks like, so propose one and let them react. Send workers to look up facts, so that only decisions reach the user. After each round, show the tally rows that changed. Settle all of these:
+4. **Drill the plan.** Ask in rounds, in the [question format](#questions): every question whose prerequisites are settled, then wait for the answers. The user may not know what a good solution looks like, so propose one and let them react. Send workers to look up facts, so that only decisions reach the user. After each round, show the tally rows that changed. Settle all of these:
    - the goal, who it is for, and what is out of scope
    - the yardstick, its pass mark, and who has the final say on a disputed result
    - what a worker may change, and what stays read-only
    - which data must never leave this machine, search queries included
    - a money cap, when the run will call a paid service
-   - when to interrupt the user, and how to reach them
+   - how to reach the user when a question blocks the run
 
    When no yardstick can exist, such as a choice of pure taste, say so and stop: `/charrette` or `/sketchbook` fits better.
 
@@ -93,10 +93,10 @@ Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`. While the late
    Done when: all three hold, `python3 <this skill's folder>/scripts/check_sources.py <file>` passes for each research file, and you have opened the source behind the leading solution yourself.
 10. **Write the bet.** For each candidate, log the sources it came from, what it should change, and the result that would drop it. Done when: this is logged before the prototype runs.
 11. **Prototype several.** Build a working version of two or more competing candidates, in separate folders or worktrees. Done when: each one runs on real input.
-12. **Evaluate with Claude and Codex.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first. Where judgement is needed, Claude and Codex each grade without seeing the other's answers or which candidate is which. When Codex is missing or out of quota, Claude grades alone and the log says so. Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or on the open questions list.
-13. **Keep or drop, and log it.** Keep a candidate only when it beats the baseline by more than the spread of repeated runs and makes nothing else worse, then confirm it on fresh cases and a larger set. Log the reason either way, so no later round repeats a dropped one. Done when: every candidate is kept or dropped in the log, `RUN.md` is current, and the user has the [progress report](#progress-report).
+12. **Evaluate with Claude and Codex.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first. Where judgement is needed, Claude and Codex each grade without seeing the other's answers or which candidate is which. When Codex is missing or out of quota, Claude grades alone and the log says so. Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or asked as a [question](#questions).
+13. **Keep or drop, and log it.** Keep a candidate only when it beats the baseline by more than the spread of repeated runs and makes nothing else worse, then confirm it on fresh cases and a larger set. Log the reason either way, so no later round repeats a dropped one. Done when: every candidate is kept or dropped in the log, `RUN.md` is current, and the user has the [progress report](#progress-report) with every open question.
 
-Then start the next round straight away.
+Then start the next round straight away, while the questions wait for answers.
 
 **When two rounds in a row keep nothing**, the candidates probably share a wrong assumption. Write it down, test it directly, and search for solutions that do without it. Tell the user about the change of direction and keep going.
 
@@ -128,9 +128,26 @@ Sent after every round and whenever asked. Build it from `decisions.tsv` and `re
 - **What we tried**: each candidate kept or dropped, with its score and the reason
 - **What went wrong**, your own mistakes included
 - **What happens next**, and what was spent
-- **Open questions**: one numbered list that keeps its numbers between rounds, each with your recommendation
+- **Questions for you**: every open one, in the [question format](#questions), or "none"
 
-Work on everything an open question does not block. Interrupt the user only for what the plan agreed, or for something that cannot be undone.
+## Questions
+
+Once the loop runs, **ask early and keep working**. Show a question in chat as soon as it comes up, whether from you or a worker, and list all open ones again at the end of every round. Ask only for decisions: a worker looks up facts, and a prototype settles what a test can.
+
+```
+❓ **Q7** - **<title>**: <the decision in plain words, with the choices and what each one changes>
+
+➡️ <your recommended answer, and why>
+
+⏳ <what you are doing meanwhile>
+```
+
+Word it so that "yes" accepts the recommendation. A question keeps its number for the whole run, so the user can answer "7 yes, 9 no" at any time. Ask in the chat text, since a question dialog holds up the work.
+
+- **Not blocking**, which is most of them: go ahead on your recommended answer, and log it as an assumption.
+- **Blocking**: a wrong guess would ruin the result, waste a round or more, or do something that cannot be undone or that the plan does not allow. Mark it **🛑 Blocking**, reach the user the way the plan agreed, and pause only the work that depends on it. The whole run waits only when nothing else is left to do.
+
+When an answer comes, log it, tell the workers it affects, and redo whatever rested on a different assumption. Silence never approves a blocking question.
 
 ## Finish
 

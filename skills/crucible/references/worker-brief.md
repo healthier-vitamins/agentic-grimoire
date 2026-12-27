@@ -6,7 +6,7 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 2. **Goal**: the user's goal, this round's gap, and the current score against the pass mark.
 3. **Already settled**: the paths of `RUN.md` and `decisions.tsv`. Dropped candidates stay dropped unless there is new evidence.
 4. **Limits**: files it may change, data that must stay local, its spending cap.
-5. **Output**: one file at a named path, plus a reply of ten lines at most. Questions for the user go in the reply; the orchestrator asks them. A new chat session also gets the orchestrator chat's session ID, and sends its reply there when it finishes or gets stuck.
+5. **Output**: one file at a named path, plus a reply of ten lines at most. Questions for the user go to the orchestrator, each with a recommended answer: at once when one blocks the job, otherwise in the reply. A new chat session also gets the orchestrator chat's session ID, and sends its reply there when it finishes or gets stuck.
 
 ## Research workers also get
 
