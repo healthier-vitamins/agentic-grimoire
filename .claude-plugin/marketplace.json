@@ -35,9 +35,9 @@
     {
       "name": "personal",
       "description": "Optional skills for life outside code: revision sheets and a personal assistant.",
-      "source": "./",
+      "source": "./skills",
       "strict": false,
-      "skills": ["./skills/familiar", "./skills/travel-field-guide", "./skills/workbook"]
+      "skills": ["./familiar", "./travel-field-guide", "./workbook"]
     },
     {
       "name": "scout",
