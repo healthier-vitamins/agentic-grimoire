@@ -1,7 +1,6 @@
 ---
 name: compass
-disable-model-invocation: true
-description: Traverse the option space horizontally — surface the alternatives to a chosen solution and recommend a pick.
+description: Traverse the option space horizontally — surface the alternatives to a chosen solution and recommend a pick. Use only when the user names the compass skill.
 ---
 
 Goal: given a chosen solution, map the solutions not taken — explore the option space horizontally and recommend a pick.

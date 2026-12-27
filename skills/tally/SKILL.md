@@ -1,8 +1,7 @@
 ---
 name: tally
-description: Tally every item in one scope, across all chats, into one table of Done, In progress, Planned, To do and Dropped, each row with its evidence.
+description: Tally every item in one scope, across all chats, into one table of Done, In progress, Planned, To do and Dropped, each row with its evidence. Use when the user asks for a tally of a piece of work.
 argument-hint: "[scope: epic, feature, plan, or an existing tally file]"
-disable-model-invocation: true
 ---
 
 Goal: one **tally** of a scope. Every item ever raised for it, in any chat, gets one row with a state and the evidence for that state. The user reads it to see where the work stands; `/dry-run` plans from it.

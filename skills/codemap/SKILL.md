@@ -1,8 +1,7 @@
 ---
 name: codemap
-description: Map a whole codebase as areas and sections, with statecharts where the code keeps state, and a copyable /codewalk prompt per section.
+description: Map a whole codebase as areas and sections, with statecharts where the code keeps state, and a copyable /codewalk prompt per section. Use when the user asks for a codemap.
 argument-hint: "[project path]"
-disable-model-invocation: true
 ---
 
 The user is new to a codebase and wants the **overview** first: a mindmap of its areas and

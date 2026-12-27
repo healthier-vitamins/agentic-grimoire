@@ -1,8 +1,7 @@
 ---
 name: sketchbook
-description: Research how real products solve a UI/UX problem, then draft the best answer for any scenario (a trip plan, a wedding admin board, a CRM, one diagram inside an app). Studies real product screens first, keeps them in a library every project shares, and hands back clickable drafts that differ, each checked in a real browser.
+description: Research how real products solve a UI/UX problem, then draft the best answer for any scenario (a trip plan, a wedding admin board, a CRM, one diagram inside an app). Studies real product screens first, keeps them in a library every project shares, and hands back clickable drafts that differ, each checked in a real browser. Use when the user asks for sketchbook.
 argument-hint: "[the situation | a panel or diagram inside a product | files or a chat export | an existing plan folder plus new material | a repo or page to redesign]"
-disable-model-invocation: true
 ---
 
 Goal: drafts the user can click through and compare, each one **built from a real product's screen** and each answering the user's question in a different way. Research comes first, drafting second.

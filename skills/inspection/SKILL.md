@@ -1,8 +1,7 @@
 ---
 name: inspection
-description: Check claims and business rules against the running app and database, then publish evidence and defects.
+description: Check claims and business rules against the running app and database, then publish evidence and defects. Use only when the user names the inspection skill.
 argument-hint: "[scope with a tally, or the work just finished]"
-disable-model-invocation: true
 ---
 
 Goal: prove each Done claim against the real thing, and show the proof and every defect so the user can check both at a glance. Output: one report built from `report-template.html` in this folder, published as an artifact on every run and printed to PDF. Every explanation in it is in points.

@@ -1,8 +1,7 @@
 ---
 name: codetrail
-description: Open a codewalk section as a guided VS Code trail, served to your phone over Tailscale, with the recorded values at every step.
+description: Open a codewalk section as a guided VS Code trail, served to your phone over Tailscale, with the recorded values at every step. Use when the user asks for a codetrail.
 argument-hint: "[codewalk section slug | stop]"
-disable-model-invocation: true
 ---
 
 The user has a **codewalk** section and wants to follow it in a real IDE: the file tree,

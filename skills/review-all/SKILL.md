@@ -1,8 +1,7 @@
 ---
 name: review-all
-description: Review one diff for business rules, code quality, conventions and security at trust boundaries.
+description: Review one diff for business rules, code quality, conventions and security at trust boundaries. Use when the user asks for review-all.
 argument-hint: "[fixed point, default: the default branch]"
-disable-model-invocation: true
 ---
 
 Run the reviews below on one shared diff and report each one's findings. This is review only. Leave the code untouched.

@@ -1,8 +1,7 @@
 ---
 name: scribe
-description: Write the way I write, for one reader.
+description: Write the way I write, for one reader. Use only when the user names scribe.
 argument-hint: "[what to write, or a draft to cut]"
-disable-model-invocation: true
 ---
 
 # Scribe

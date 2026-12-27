@@ -1,8 +1,7 @@
 ---
 name: codewalk
-description: Record real runs of one section's workflows — existing code, a diff, or a prototype not written yet — and publish them as a puzzle page with recorded values in the code and a time-travel debugger.
+description: Record real runs of one section's workflows — existing code, a diff, or a prototype not written yet — and publish them as a puzzle page with recorded values in the code and a time-travel debugger. Use when the user asks for a codewalk.
 argument-hint: "[codemap section prompt | path | diff-ref | idea to prototype]"
-disable-model-invocation: true
 ---
 
 The user wants to *see* one section of code run, deeply. The page is a **puzzle**: each

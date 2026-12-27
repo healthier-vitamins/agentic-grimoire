@@ -1,7 +1,6 @@
 ---
 name: oracle
-description: Descend one stack vertically — surface and teach the unknown-unknowns beneath a prompt.
-disable-model-invocation: true
+description: Descend one stack vertically — surface and teach the unknown-unknowns beneath a prompt. Use only when the user names the oracle skill, not the Oracle database.
 ---
 
 Goal: surface what the user does not know they don't know — the gaps beneath the prompt ("unknown unknowns", Rumsfeld) — and teach each one deep enough to stick.

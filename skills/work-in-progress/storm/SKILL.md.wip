@@ -1,8 +1,7 @@
 ---
 name: storm
-disable-model-invocation: true
 argument-hint: "<problem statement> [--light] [--autonomous] [--corpus <path>]"
-description: Decide anything the heavy way — interview to one decision, pre-register a pick and its falsifier, research it through adversarial lenses, premortem and red-team the verdict, seed a wayfinder map. `--light` for judgment calls evidence cannot settle.
+description: Decide anything the heavy way — interview to one decision, pre-register a pick and its falsifier, research it through adversarial lenses, premortem and red-team the verdict, seed a wayfinder map. `--light` for judgment calls evidence cannot settle. Use only when the user names the storm skill.
 ---
 
 Goal: take any problem statement — technical or not, from a user who may know nothing

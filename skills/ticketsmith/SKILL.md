@@ -1,8 +1,7 @@
 ---
 name: ticketsmith
-description: Forge a Jira ticket template that explains the work, with an item table and one sub-task per item, from a description or the codebase.
+description: Forge a Jira ticket template that explains the work, with an item table and one sub-task per item, from a description or the codebase. Use when the user names ticketsmith.
 argument-hint: "[one-sentence description]"
-disable-model-invocation: true
 ---
 
 The ticket **explains the work as a whole** to a product owner, business analyst, or

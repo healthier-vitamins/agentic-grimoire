@@ -1,8 +1,7 @@
 ---
 name: skillsmith
-description: Forge a new skill or audit an existing one, in Matt Pocock's style.
+description: Forge a new skill or audit an existing one, in Matt Pocock's style. Use when the user names skillsmith.
 argument-hint: "[skill idea | path to existing SKILL.md]"
-disable-model-invocation: true
 ---
 
 # Skillsmith

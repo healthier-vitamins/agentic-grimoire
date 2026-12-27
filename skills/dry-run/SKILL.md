@@ -1,8 +1,7 @@
 ---
 name: dry-run
-description: Understand what is about to be built, in plain words with a worked example, before the work starts.
+description: Understand what is about to be built, in plain words with a worked example, before the work starts. Use when the user asks for a dry run of work about to be built, not for a command's own --dry-run flag.
 argument-hint: "[request, or a scope with a tally]"
-disable-model-invocation: true
 ---
 
 Goal: the user can explain this work to their boss before it starts, and nothing in the finished work is news to them. Write for a junior developer who reads this message and not the code.

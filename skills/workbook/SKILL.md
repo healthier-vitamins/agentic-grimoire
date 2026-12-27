@@ -1,8 +1,7 @@
 ---
 name: workbook
-description: Turn maths questions into one printable revision sheet — the questions first, then worked solutions with every step and a graph drawn by code.
+description: Turn maths questions into one printable revision sheet — the questions first, then worked solutions with every step and a graph drawn by code. Use only when the user names the workbook skill, not an Excel workbook.
 argument-hint: "[questions (PDF, screenshots, list), a test to scope, or a step to explain]"
-disable-model-invocation: true
 ---
 
 Goal: a **workbook** — the questions on their own, then a **worked example** (Sweller & Cooper, 1985) for each one, every move written out. The reader is a **beginner who knows arithmetic only** (add, subtract, multiply, divide, a calculator): the same reader as `/math-from-scratch`, whose language and layout rules apply wherever this skill is silent. A step they cannot follow is a step missing.

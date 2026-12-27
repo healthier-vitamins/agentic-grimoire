@@ -1,7 +1,6 @@
 ---
 name: chat-id
-description: Print the current Codex or Claude Code chat's session ID.
-disable-model-invocation: true
+description: Print the current Codex or Claude Code chat's session ID. Use when the user asks for this chat's ID.
 ---
 
 Identify the app running this chat from your runtime context. The app determines
