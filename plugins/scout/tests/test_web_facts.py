@@ -65,6 +65,11 @@ def run(monkeypatch, tmp_path):
     monkeypatch.setattr(web_facts.web_gate, "_write_log", logged.append)
     monkeypatch.setattr(web_facts.web_gate, "_neko_sites", list)
     monkeypatch.setattr(web_facts, "read_page", lambda url: ("page text " * 30, None))
+    readers = {
+        name: lambda url, ask, name=name: (f"{name} notes", None)
+        for name in ("claude", "codex")
+    }
+    monkeypatch.setattr(web_facts, "NATIVE_READERS", readers)
     monkeypatch.setattr(
         web_facts, "extract_answer", lambda ask, results, pages: {"answer": "ok"}
     )
@@ -376,3 +381,39 @@ def test_a_native_search_does_not_wait_on_the_callers_open_stdin():
             assert caller.wait(timeout=10) == 0
         finally:
             caller.stdin.close()
+
+
+def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
+    pages_seen = {}
+    monkeypatch.setattr(
+        web_facts,
+        "extract_answer",
+        lambda ask, results, pages: pages_seen.update(pages) or {},
+    )
+    run(item={**ITEM, "queries": ["kopi review"]})
+    assert pages_seen["https://www.kopi.sg/guide?utm_source=x"].startswith("page text")
+    assert pages_seen["https://claude.example/n"] == "claude notes"
+    pages_seen.clear()
+    run(
+        item={**ITEM, "queries": ["kopi complaints"]},
+        google_search=lambda q: ([], None),
+        claude=lambda q: [],
+    )
+    assert pages_seen == {"https://codex.example/c": "codex notes"}
+
+
+def test_a_private_question_is_never_sent_to_codex_or_claude(run):
+    notes, reason = web_facts.read_natively(
+        "codex", "https://a.example", "is a@b.com ok"
+    )
+    assert notes is None and "email" in reason
+
+
+def test_an_answer_without_an_opened_page_is_a_failure():
+    reply = {"type": "agent_message", "text": "From memory, $5."}
+    codex = json.dumps({"type": "item.completed", "item": reply})
+    with pytest.raises(RuntimeError, match="did not open"):
+        web_facts.parse_codex_page(codex)
+    claude = json.dumps({"type": "result", "result": "From memory, $5."})
+    with pytest.raises(RuntimeError, match="did not open"):
+        web_facts.parse_claude_page(claude)
