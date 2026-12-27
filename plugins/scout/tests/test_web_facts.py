@@ -147,14 +147,13 @@ def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
 def test_chart_shows_each_search_rank_and_verdicts(run):
     report, _ = run()
     chart = web_facts.comparison_chart(report["discovery"])
-    assert "| # | Page | Yours | Claude | Codex |" in chart
+    assert "Different pages found: 5. Found by every working search: 1." in chart
     assert (
-        "| 1 | [Kopi guide](https://www.kopi.sg/guide?utm_source=x) | 1 | 2 | 1 |"
+        "| [Kopi guide](https://www.kopi.sg/guide?utm_source=x) | Yours #1, Claude #2, Codex #1 |"
         in chart
     )
-    assert "| 4 | [Only codex](https://codex.example/c) | · | · | 1 |" in chart
-    assert "- **Codex**: 2 pages, 1 only here, missed 3." in chart
-    assert "- **All working searches agree on** 1 of 5 pages." in chart
+    assert "| [Only codex](https://codex.example/c) | Codex #1 |" in chart
+    assert "- **Codex**: 2 found, 1 of them by no other search." in chart
 
 
 def test_native_switched_off_keeps_local_results_and_reading_order(run):
@@ -202,7 +201,7 @@ def test_google_in_neko_answers_first(run):
     report, _ = run()
     tiers = [q["tier"] for q in report["discovery"]["providers"]["yours"]["queries"]]
     assert tiers == ["neko", "neko"]
-    assert "- **Yours** via Google in Neko ×2: 3 pages" in web_facts.comparison_chart(
+    assert "- **Yours** via Google in Neko ×2: 3 found" in web_facts.comparison_chart(
         report["discovery"]
     )
 
@@ -227,7 +226,7 @@ def test_a_google_challenge_falls_back_to_searxng_for_the_rest_of_the_run(run):
     assert record["providers"]["yours"]["queries"][0]["tier"] == "searxng"
     chart = web_facts.comparison_chart(report["discovery"])
     assert (
-        "- **Yours** via SearXNG ×2 (Google in Neko showed a challenge (tab left open in Neko)): 3 pages"
+        "- **Yours** via SearXNG ×2 (Google in Neko showed a challenge (tab left open in Neko)): 3 found"
         in chart
     )
 
