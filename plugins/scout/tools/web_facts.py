@@ -32,9 +32,8 @@ normalisation (lower-case host, no "www.", no tracking params, no fragment) plus
 cosmetic params (highlight, trk, ref). Each entry keeps every search's exact hit: query,
 rank, original URL, title, snippet. If a search fails, the others' hits carry on.
 
---compare stops after discovery and prints a markdown chart: one row per page, one column
-per search with its best rank, then one line per search saying what it alone covered and
-what it missed. About 10-20 s.
+--compare stops after discovery and prints a markdown chart: one line per search with how
+many pages it found, then one row per page naming the searches that listed it and where. About 10-20 s.
 
 ITEMS mode then reads the top N URLs of the merged list (N=2 by default, each rank across
 queries and searches in turn) with the local Crawl4AI through the gate, and the local Ollama
@@ -397,27 +396,29 @@ def coverage(discovery):
 
 
 def comparison_chart(discovery):
-    """Markdown: one row per page with each search's best rank, then one verdict line per search.
+    """Markdown: one summary line per search, then one row per page naming the searches that
+    listed it. "Codex #2" means the page was second in Codex's list (its best place, when an
+    item has several queries).
 
     >>> hit = lambda p, r: {"provider": p, "rank": r}
     >>> results = [{"url": "https://a.com", "title": "A", "found_by": ["yours", "codex"], "hits": [hit("yours", 1), hit("codex", 2)]}]
     >>> providers = {"yours": {"status": "ok", "queries": [{"tier": "neko"}]}, "claude": {"status": "unavailable", "queries": [{"reason": "claude CLI not on PATH"}]}, "codex": {"status": "ok", "queries": []}}
     >>> print(comparison_chart({"results": results, "providers": providers}))
-    | # | Page | Yours | Claude | Codex |
-    |---|---|---|---|---|
-    | 1 | [A](https://a.com) | 1 | · | 2 |
+    Different pages found: 1. Found by every working search: 1.
     <BLANKLINE>
-    - **Yours** via Google in Neko ×1: 1 pages, 0 only here, missed 0.
+    - **Yours** via Google in Neko ×1: 1 found, 0 of them by no other search.
     - **Claude**: unavailable (claude CLI not on PATH).
-    - **Codex**: 1 pages, 0 only here, missed 0.
-    - **All working searches agree on** 1 of 1 pages.
+    - **Codex**: 1 found, 0 of them by no other search.
+    <BLANKLINE>
+    "#2" is the page's place in that search's list, not a count.
+    <BLANKLINE>
+    | Page | Found by |
+    |---|---|
+    | [A](https://a.com) | Yours #1, Codex #2 |
     """
     names = list(discovery["providers"])
-    lines = [
-        "| # | Page | " + " | ".join(LABELS[n] for n in names) + " |",
-        "|---|---|" + "---|" * len(names),
-    ]
-    for number, result in enumerate(discovery["results"], start=1):
+    rows = []
+    for result in discovery["results"]:
         best = {}
         for hit in result["hits"]:
             best[hit["provider"]] = min(
@@ -429,12 +430,18 @@ def comparison_chart(discovery):
             .replace("[", "(")
             .replace("]", ")")[:70]
         )
-        cells = " | ".join(str(best.get(name, "·")) for name in names)
-        lines.append(f"| {number} | [{title}]({result['url']}) | {cells} |")
-    lines.append("")
+        found_by = ", ".join(
+            f"{LABELS[name]} #{best[name]}" for name in names if name in best
+        )
+        rows.append(f"| [{title}]({result['url']}) | {found_by} |")
     counts = coverage(discovery)
     working = [
         n for n in names if discovery["providers"][n]["status"] in ("ok", "partial")
+    ]
+    shared = sum(set(working) <= set(r["found_by"]) for r in discovery["results"])
+    lines = [
+        f"Different pages found: {len(discovery['results'])}. Found by every working search: {shared}.",
+        "",
     ]
     for name in names:
         state = discovery["providers"][name]
@@ -466,13 +473,10 @@ def comparison_chart(discovery):
         )
         via += f" ({cached}; --live for a fresh search)" if cached else ""
         lines.append(
-            f"- **{LABELS[name]}**{via}: {c['pages']} pages, {c['only_here']} only here, missed {c['missed']}{partial}."
+            f"- **{LABELS[name]}**{via}: {c['pages']} found, {c['only_here']} of them by no other search{partial}."
         )
-    shared = sum(set(working) <= set(r["found_by"]) for r in discovery["results"])
-    lines.append(
-        f"- **All working searches agree on** {shared} of {len(discovery['results'])} pages."
-    )
-    return "\n".join(lines)
+    key = "\"#2\" is the page's place in that search's list, not a count."
+    return "\n".join([*lines, "", key, "", "| Page | Found by |", "|---|---|", *rows])
 
 
 def provider_state(runs):
