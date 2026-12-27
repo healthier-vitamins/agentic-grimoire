@@ -22,6 +22,7 @@
         "./skills/keystone",
         "./skills/keystone-react",
         "./skills/oracle",
+        "./skills/prune",
         "./skills/review-all",
         "./skills/scribe",
         "./skills/sketchbook",
