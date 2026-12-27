@@ -13,7 +13,7 @@ works and how to change it.
 | Crawl4AI | Reads a page into clean Markdown | `stack/compose.yaml` |
 | The gate | A hook before and after every web call: paces calls, serves fresh copies from the cache, rests a site that showed a challenge, logs the call | `gate/web_gate.py`, wired by `hooks/hooks.json` (Claude) and `hooks/codex-hooks.json` (Codex) |
 | The rule | Tells the agent the search and reading order, query habits and Neko safety rules; loaded into every session by a SessionStart hook | `rules/web-access.md`, `gate/session_start.py` |
-| `web-facts` | Runs many searches and page reads in one command, answers with the local model, and prints the comparison chart | `tools/web_facts.py` |
+| `web-facts` | Runs many searches and page reads in one command, answers with the local model, and prints the comparison chart. Each search reads its own links: Crawl4AI for yours, Codex for Codex's, WebFetch for Claude's | `tools/web_facts.py` |
 | `condense-url` | Shrinks a long page with the local model | `tools/condense_url.py` |
 | `web-log-note`, `analyze-web-logs`, `web-weekly-review` | End-of-task notes, a postmortem of one session, and the weekly review | `tools/` |
 | `scout` | Setup, sign-in and doctor | `tools/scout.py` |

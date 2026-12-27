@@ -239,7 +239,8 @@ through it. Use scout on a computer only you use.
 **Comparison.** `web-facts` runs your search and, when the `claude` or `codex` command is logged
 in, their own searches at the same time, then prints which found what. Each query costs about
 $0.01 of Claude usage (Haiku) and about 37k Codex tokens, so a repeat query within a day reuses the
-saved result, marked "cached Nh ago" in the chart. Pass `--live` for a fresh search,
+saved result, marked "cached Nh ago" in the chart. Codex and Claude also read the pages only they
+found, which costs about 40k Codex tokens a page; those reads are not cached. Pass `--live` for a fresh search,
 `--no-compare` to skip them for one run, or `scout setup --no-compare` to turn them off.
 
 **Sign-ins.** `scout setup signin` lists the sites in [`signin/catalog.toml`](plugins/scout/signin/catalog.toml)
