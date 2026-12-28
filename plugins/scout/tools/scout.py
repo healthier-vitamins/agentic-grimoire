@@ -43,6 +43,7 @@ CRAWL4AI_ENV = HOME / ".config" / "crawl4ai" / ".llm.env"
 GATE_CONFIG_DIR = HOME / ".config" / "web-gate"
 COMMANDS_DIR = HOME / ".local" / "bin"
 CURRENT_LINK = HOME / ".local" / "share" / "scout" / "current"
+RULE_LINK = HOME / ".claude" / "rules" / "scout-web-access.md"
 CODEX_AGENT = HOME / ".codex" / "agents" / "web-researcher.toml"
 COMMANDS = (
     "scout",
@@ -522,6 +523,22 @@ def apply_commands():
     return f"added {', '.join(added) or 'nothing'} to {COMMANDS_DIR}"
 
 
+def check_rule():
+    if not shutil.which("claude"):
+        return True, "claude CLI not installed; nothing to link"
+    return RULE_LINK.exists(), (
+        "loaded from ~/.claude/rules" if RULE_LINK.exists() else f"{RULE_LINK} missing"
+    )
+
+
+def apply_rule():
+    """Link the rule where Claude loads it whole; a hook's text is cut to a 2 KB preview."""
+    RULE_LINK.parent.mkdir(parents=True, exist_ok=True)
+    RULE_LINK.unlink(missing_ok=True)  # a link whose target is gone
+    RULE_LINK.symlink_to(CURRENT_LINK / "rules" / "web-access.md")
+    return f"linked {RULE_LINK}"
+
+
 def check_codex_agent():
     if not shutil.which("codex"):
         return True, "codex CLI not installed; nothing to add"
@@ -629,6 +646,12 @@ def steps():
             check_commands,
             apply_commands,
             "add scout, web-facts, condense-url and the log tools",
+        ),
+        Step(
+            "Web rule in Claude",
+            check_rule,
+            apply_rule,
+            "link the rule into ~/.claude/rules, so sessions and subagents load it whole",
         ),
         Step(
             "Codex web-researcher agent",

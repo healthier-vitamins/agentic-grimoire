@@ -12,7 +12,7 @@ works and how to change it.
 | SearXNG | Metasearch, the fallback when Google in Neko is down or shows a challenge | `stack/compose.yaml`, `stack/searxng-settings.yml` |
 | Crawl4AI | Reads a page into clean Markdown | `stack/compose.yaml` |
 | The gate | A hook before and after every web call: paces calls, serves fresh copies from the cache, rests a site that showed a challenge, logs the call | `gate/web_gate.py`, wired by `hooks/hooks.json` (Claude) and `hooks/codex-hooks.json` (Codex) |
-| The rule | Tells the agent the search and reading order, query habits and Neko safety rules; loaded into every session by a SessionStart hook | `rules/web-access.md`, `gate/session_start.py` |
+| The rule | Tells the agent the search and reading order, query habits and Neko safety rules; linked into `~/.claude/rules/` by `scout setup` for Claude and its subagents, and pointed to by a SessionStart hook in Codex | `rules/web-access.md`, `gate/session_start.py` |
 | `web-facts` | Runs many searches and page reads in one command, answers with the local model, and prints the comparison chart. Each search reads its own links: Crawl4AI for yours, Codex for Codex's, WebFetch for Claude's | `tools/web_facts.py` |
 | `condense-url` | Shrinks a long page with the local model | `tools/condense_url.py` |
 | `web-log-note`, `analyze-web-logs`, `web-weekly-review` | End-of-task notes, a postmortem of one session, and the weekly review | `tools/` |
@@ -84,5 +84,5 @@ uvx --python 3.12 pytest tests --doctest-modules gate/web_gate.py tools/scout.py
 
 `claude plugin uninstall scout@agentic-grimoire` (and `codex plugin remove scout@agentic-grimoire`),
 then `docker compose --project-name scout down`, `claude mcp remove <name>` for searxng, crawl4ai
-and neko-browser 1 to 3, and delete the commands scout added to `~/.local/bin`. Your config in
-`~/.config/scout/`, the logs and the cache stay until you delete them.
+and neko-browser 1 to 3, and delete `~/.claude/rules/scout-web-access.md` and the commands scout
+added to `~/.local/bin`. Your config in `~/.config/scout/`, the logs and the cache stay until you delete them.
