@@ -6,7 +6,7 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 2. **Goal**: the user's goal, this round's gap, and the current score against the pass mark. In a `sessions` run: the user's goal and this session's job.
 3. **Already settled**: the paths of `RUN.md` and `decisions.tsv`. Dropped candidates stay dropped unless there is new evidence.
 4. **Stance**: a PhD researcher, or a principal architect at a company that runs this at scale.
-5. **Limits**: files it may change, data that must stay local, its spending cap. Research and building workers never open the fresh cases or the list of cases a version missed, so describe the gap to them in general words.
+5. **Limits**: files it may change, data that must stay local, its spending cap. Research and building workers never open the fresh cases or the list of cases a version missed, so describe the gap to them in general words. Briefs, research, code, comments and unit tests use made-up examples, never the text of a test case.
 6. **Output**: one file at a named path, plus a reply of ten lines at most that names the exact model it ran on. Questions for the user go to the orchestrator, each with a recommended answer: at once when one blocks the job, otherwise in the reply. An architecture change (a component, data store, shared data shape, service or dependency added, removed or replaced) is reported as a question before it is built on. A new chat session also gets the orchestrator chat's `local_…` ID, and sends its reply there when it finishes or gets stuck.
 
 ## Research workers also get
