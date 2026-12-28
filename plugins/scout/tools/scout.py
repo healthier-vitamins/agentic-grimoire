@@ -296,6 +296,9 @@ CONFIG_FILES = {
         "# it on. Keep both 127.0.0.1 to watch on this machine only.\n"
         "SCOUT_NEKO_IP=127.0.0.1\n"
         "SCOUT_NEKO_BIND_IP=127.0.0.1\n"
+        "# Already run SearXNG, Crawl4AI and Neko from a compose folder of your own? Name it here\n"
+        "# (full path), and setup and the daily update use it instead of scout's containers.\n"
+        "# SCOUT_COMPOSE_DIR=/home/you/web-stack\n"
     ),
     NEKO_ENV: lambda: (
         "# Neko viewer passwords: log in with any name and the admin password.\n"
@@ -348,7 +351,17 @@ def apply_config():
     return f"wrote {', '.join(written)}"
 
 
+def stack_setting(name, default=""):
+    for line in STACK_ENV.read_text().splitlines():
+        if line.startswith(f"{name}="):
+            return line.split("=", 1)[1].strip()
+    return default
+
+
 def compose(*arguments):
+    own_folder = stack_setting("SCOUT_COMPOSE_DIR")
+    if own_folder:
+        return ["docker", "compose", "--project-directory", own_folder, *arguments]
     return [
         "docker", "compose", "--project-name", "scout", "--env-file", str(STACK_ENV),
         "-f", str(ROOT / "stack" / "compose.yaml"), *arguments,
@@ -368,16 +381,12 @@ def check_stack():
     )
 
 
-def neko_base():
-    for line in STACK_ENV.read_text().splitlines():
-        if line.startswith("SCOUT_NEKO_BASE="):
-            return line.split("=", 1)[1].strip()
-    return "ghcr.io/m1k1o/neko/google-chrome:latest"
-
-
 def apply_stack():
     # Pull Neko's base by name first, so the daily update check finds it tagged locally.
-    code, output = run(["docker", "pull", "-q", neko_base()], timeout=1800)
+    neko_base = stack_setting(
+        "SCOUT_NEKO_BASE", "ghcr.io/m1k1o/neko/google-chrome:latest"
+    )
+    code, output = run(["docker", "pull", "-q", neko_base], timeout=1800)
     if code == 0:
         code, output = run(compose("up", "-d", "--build"), timeout=1800)
     if code != 0:
@@ -539,17 +548,19 @@ def apply_codex_agent():
 
 def check_duplicate_hooks():
     """Scout's hooks plus an older hand-wired gate would pace and log every call twice."""
-    settings = HOME / ".claude" / "settings.json"
-    try:
-        hooks = json.loads(settings.read_text()).get("hooks", {})
-    except (OSError, ValueError):
-        hooks = {}
-    wired = "web_gate.py" in json.dumps(hooks)
-    if wired:
-        return (
-            False,
-            f"{settings} already runs a web_gate.py of its own; remove those hook entries so the gate runs once",
-        )
+    for settings in (
+        HOME / ".claude" / "settings.json",
+        HOME / ".codex" / "hooks.json",
+    ):
+        try:
+            hooks = json.loads(settings.read_text()).get("hooks", {})
+        except (OSError, ValueError):
+            hooks = {}
+        if "web_gate.py" in json.dumps(hooks):
+            return (
+                False,
+                f"{settings} already runs a web_gate.py of its own; remove those hook entries so the gate runs once",
+            )
     return True, "no second copy of the gate"
 
 

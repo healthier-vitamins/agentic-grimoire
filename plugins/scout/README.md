@@ -66,6 +66,12 @@ second copy, and every call would be paced and logged twice. `scout doctor` repo
 those hook entries from `settings.json` (and the gate entries from `~/.codex/hooks.json`) once
 scout is installed; keep a backup of both files.
 
+If you also run SearXNG, Crawl4AI and Neko from a compose folder of your own, write
+`~/.config/scout/stack.env` before the first `scout setup`, with `SCOUT_COMPOSE_DIR=<full path>`
+and `SCOUT_NEKO_BASE=<the image your Neko is built from>`. Setup and the daily update then use that
+folder, and your signed-in Chrome profile stays where it is. Link your viewer password file to
+`~/.config/scout/neko.env`, since scout's messages point there.
+
 ## Tests
 
 From this folder:

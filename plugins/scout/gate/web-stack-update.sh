@@ -14,6 +14,8 @@ LOG="$STATE/update.log"
 mkdir -p "$STATE"
 cat >/dev/null  # drain the hook's stdin JSON
 [[ -f "$STACK_ENV" ]] || exit 0  # scout setup has not run
+own_folder=$(sed -n 's/^SCOUT_COMPOSE_DIR=//p' "$STACK_ENV")  # a stack the user runs themselves
+[[ -n "$own_folder" ]] && COMPOSE=(docker compose --project-directory "$own_folder")
 
 [[ -n "$(find "$STAMP" -mmin -1440 2>/dev/null)" ]] && exit 0
 mkdir "$LOCK" 2>/dev/null || { [[ -n "$(find "$LOCK" -mmin +30 2>/dev/null)" ]] && rmdir "$LOCK"; exit 0; }
