@@ -2,7 +2,10 @@
 
 import importlib
 import json
+import os
 import stat
+import subprocess
+import time
 
 import pytest
 
@@ -39,6 +42,56 @@ def test_commands_never_replace_a_file_that_is_not_scouts(scout):
     (scout.COMMANDS_DIR / "web-facts").write_text("#!/bin/sh\necho mine\n")
     with pytest.raises(RuntimeError, match="not scout's"):
         scout.apply_commands()
+
+
+def test_an_own_compose_folder_replaces_scouts_containers(scout):
+    scout.apply_config()
+    assert "scout" in scout.compose("up")
+    with scout.STACK_ENV.open("a") as file:
+        file.write("SCOUT_COMPOSE_DIR=/srv/web-stack\n")
+    assert scout.compose("up") == [
+        "docker", "compose", "--project-directory", "/srv/web-stack", "up",
+    ]  # fmt: skip
+
+
+def test_the_daily_update_touches_only_the_own_compose_folder(scout, tmp_path):
+    scout.apply_config()
+    with scout.STACK_ENV.open("a") as file:
+        file.write("SCOUT_COMPOSE_DIR=/srv/web-stack\n")
+    calls = tmp_path / "docker-calls"
+    programs = tmp_path / "programs"
+    programs.mkdir()
+    for name, script in {
+        "docker": f'echo "$@" >>"{calls}"; [ "$1" = buildx ] && echo sha256:new; exit 0',
+        "curl": "exit 1",
+    }.items():
+        (programs / name).write_text(f"#!/bin/sh\n{script}\n")
+        (programs / name).chmod(0o755)
+    subprocess.run(
+        ["bash", str(scout.ROOT / "gate" / "web-stack-update.sh")],
+        input=b"{}",
+        env={"HOME": str(tmp_path), "PATH": f"{programs}:{os.environ['PATH']}"},
+        check=True,
+    )
+    compose_calls = []
+    deadline = time.time() + 10  # the update itself runs in the background
+    while time.time() < deadline and len(compose_calls) < 2:
+        time.sleep(0.05)
+        compose_calls = [
+            line for line in calls.read_text().splitlines() if "compose" in line
+        ]
+    assert compose_calls == [
+        "compose --project-directory /srv/web-stack build -q",
+        "compose --project-directory /srv/web-stack up -d",
+    ]
+
+
+def test_a_gate_wired_in_codex_is_reported(scout):
+    hooks = scout.HOME / ".codex" / "hooks.json"
+    hooks.parent.mkdir(parents=True)
+    hooks.write_text(json.dumps({"hooks": {"PreToolUse": ["web_gate.py"]}}))
+    done, detail = scout.check_duplicate_hooks()
+    assert not done and str(hooks) in detail
 
 
 def test_a_gate_wired_in_settings_is_reported_even_with_scout_enabled(scout):

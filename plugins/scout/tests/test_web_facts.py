@@ -56,6 +56,41 @@ HITS = {
 ITEM = {"id": "kopi", "queries": QUERIES, "ask": "how is it"}
 
 
+def test_the_google_helper_gets_the_result_count_through_the_link_it_was_loaded_by(
+    monkeypatch, tmp_path
+):
+    """Tether loads web-facts through scout's `current` link and asks for 10 results."""
+    link = tmp_path / "current"
+    link.symlink_to(WEB_FACTS_PATH.parent.parent)
+    linked_loader = importlib.machinery.SourceFileLoader(
+        "linked_web_facts", str(link / "tools" / "web_facts.py")
+    )
+    linked = importlib.util.module_from_spec(
+        importlib.util.spec_from_loader("linked_web_facts", linked_loader)
+    )
+    monkeypatch.setitem(sys.modules, "linked_web_facts", linked)
+    monkeypatch.setattr(sys, "path", sys.path[:])
+    linked_loader.exec_module(linked)
+    linked.HITS_PER_QUERY = 10
+    commands = []
+    monkeypatch.setattr(
+        linked.subprocess,
+        "run",
+        lambda command, **options: (
+            commands.append(command) or subprocess.CompletedProcess(command, 0, "{}")
+        ),
+    )
+    linked._run_google_helper("https://www.google.com/search?q=kopi")
+    assert commands == [
+        [
+            "node",
+            str(link / "neko" / "google-search.mjs"),
+            "https://www.google.com/search?q=kopi",
+            "10",
+        ]
+    ]
+
+
 @pytest.fixture
 def run(monkeypatch, tmp_path):
     """Runs research_item with fake searches and returns (report, the one web-log record)."""
