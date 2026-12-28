@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import subprocess
+import sys
 import time
 
 import pytest
@@ -84,6 +85,28 @@ def test_the_daily_update_touches_only_the_own_compose_folder(scout, tmp_path):
         "compose --project-directory /srv/web-stack build -q",
         "compose --project-directory /srv/web-stack up -d",
     ]
+
+
+def test_the_rule_comes_from_the_link_in_claude_and_from_the_hook_elsewhere(
+    scout, tmp_path
+):
+    def hook_output(**environment):
+        return subprocess.run(
+            [sys.executable, str(scout.ROOT / "gate" / "session_start.py")],
+            input="{}",
+            text=True,
+            env={"HOME": str(tmp_path), **environment},
+            check=True,
+            capture_output=True,
+        ).stdout
+
+    scout.apply_config()
+    rule = (scout.ROOT / "rules" / "web-access.md").read_text()
+    assert "read all of" in hook_output()
+    scout.apply_rule()
+    assert scout.RULE_LINK.read_text() == rule
+    assert hook_output() == ""
+    assert "read all of" in hook_output(SCOUT_HOST="codex")
 
 
 def test_a_gate_wired_in_codex_is_reported(scout):
