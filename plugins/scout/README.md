@@ -80,6 +80,9 @@ From this folder:
 uvx --python 3.12 pytest tests --doctest-modules gate/web_gate.py tools/scout.py tools/web_facts.py tools/analyze_web_logs.py
 ```
 
+Three more drive the real Neko (about 30 s, a few pages on example.com and Wikipedia):
+`SCOUT_LIVE=1 uvx --python 3.12 pytest tests/test_run_code_gate.py`.
+
 ## Uninstall
 
 `claude plugin uninstall scout@agentic-grimoire` (and `codex plugin remove scout@agentic-grimoire`),
