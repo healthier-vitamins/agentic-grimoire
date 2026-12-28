@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One Google search in Neko, in a tab of its own, for scripts that can't use the MCP tools.
-// Usage: node google-search.mjs URL   (a https://www.google.com/search?q=... URL)
+// Usage: node google-search.mjs URL [HITS]   (a https://www.google.com/search?q=... URL; 5 hits by default)
 // Prints {"hits": [{"title", "url", "snippet"}], "url", "title"}; or, when Google shows a
 // challenge, {"challenge": true, "url", "title"} and leaves that tab open for the user to
 // solve in the Neko viewer, as ~/.claude/rules/web-access.md asks. Otherwise it closes its tab.
@@ -8,7 +8,7 @@
 // Results are read with the selector from web-access.md ("#rso a:has(h3)").
 
 const CDP = "http://127.0.0.1:9222";
-const HITS = 5;
+const HITS = Number(process.argv[3] ?? 5);
 const WAIT_MS = 20_000;
 const UNWRAP_BUDGET_MS = 15_000; // for all wrapped links together; web-facts allows 45 s in all
 const url = process.argv[2];

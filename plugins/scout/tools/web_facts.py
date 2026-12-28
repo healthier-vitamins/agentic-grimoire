@@ -78,7 +78,10 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "gate"))
+# absolute(), not resolve(): a long-running program that loads this file through
+# ~/.local/share/scout/current must keep working after an update deletes the old plugin folder.
+SCOUT_ROOT = Path(__file__).absolute().parent.parent
+sys.path.insert(0, str(SCOUT_ROOT / "gate"))
 import web_gate
 
 # systemd services and cron often start without ~/.local/bin, where node, claude and codex can live.
@@ -114,7 +117,7 @@ TIER_LABELS = {"neko": "Google in Neko", "searxng": "SearXNG", "cache": "cache"}
 FLAGS = {"--no-native", "--no-compare", "--live"}
 NATIVE_CACHE = Path.home() / ".cache" / "web-cache" / "native"
 NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
-GOOGLE_HELPER = Path(__file__).resolve().parent.parent / "neko" / "google-search.mjs"
+GOOGLE_HELPER = SCOUT_ROOT / "neko" / "google-search.mjs"
 GOOGLE_TIMEOUT_SECONDS = 45
 CLAUDE_SEARCH_MODEL = "haiku"  # it only runs the tool; the search itself is the same
 NATIVE_TIMEOUT_SECONDS = (
@@ -784,7 +787,7 @@ def google_search(query):
 
 def _run_google_helper(url):
     run = subprocess.run(
-        ["node", str(GOOGLE_HELPER), url],
+        ["node", str(GOOGLE_HELPER), url, str(HITS_PER_QUERY)],
         check=False,
         capture_output=True,
         text=True,
