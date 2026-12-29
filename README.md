@@ -36,7 +36,7 @@ codex plugin marketplace add healthier-vitamins/agentic-grimoire
 codex plugin add grimoire@agentic-grimoire
 ```
 
-For the personal skills, install `personal@agentic-grimoire` the same way. For the web search stack, see [Scout](#scout-your-own-web-search).
+For the personal skills, install `personal@agentic-grimoire` the same way. For the web search stack, see [Scout](#scout-your-own-web-search), and [Tether](#tether-that-search-from-your-other-devices) to use it from your other devices.
 
 **As loose skills.** This puts the grimoire skills in the central store and symlinks them into Claude Code and Codex:
 
@@ -253,6 +253,15 @@ touches passwords or cookies, and Neko's Chrome blocks its password manager page
 **Logs and cache.** Every web call is logged to `~/.claude/web-logs/` (Codex: `~/.codex/web-logs/`).
 `web-weekly-review` summarises the week from both, the comparison included. Cached pages live in
 `~/.cache/web-cache/`. More in [the scout README](plugins/scout/README.md).
+
+## Tether: that search from your other devices
+
+Optional plugin, Linux only. Tether is a small MCP server that lets your other devices and apps,
+claude.ai among them, search the web through your own computer's Scout stack. One command,
+`tether setup`, asks how you want to reach it (Tailscale only, or a public hostname behind a
+Cloudflare Access sign-in, on one computer or two) and sets it up; `tether doctor` checks every
+link. Install `tether@agentic-grimoire` and run `/tether-setup`. More in
+[the tether README](plugins/tether/README.md).
 
 ## Work in progress
 
