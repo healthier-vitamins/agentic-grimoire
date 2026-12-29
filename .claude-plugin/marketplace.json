@@ -59,6 +59,11 @@
       "source": "./plugins/scout"
     },
     {
+      "name": "tether",
+      "description": "Optional: search the web through your own computer from your other devices and apps. `tether setup` signs you in with Tailscale or Cloudflare Access. Needs Scout. Linux only.",
+      "source": "./plugins/tether"
+    },
+    {
       "name": "huashu-design",
       "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace. Sketchbook uses it.",
       "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" },
