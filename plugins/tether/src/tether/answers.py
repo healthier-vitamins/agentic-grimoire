@@ -10,7 +10,7 @@ from tether.menu import ask, choose
 
 __all__ = ["PAIRING", "Answers", "add_setup_flags", "collect_answers"]
 
-# Each label stays under 77 characters: a wrapped line breaks the arrow menu's redraw.
+# Each label stays under 77 characters: the arrow menu cuts what an 80-column line cannot hold.
 HUB_IS = "The hub is the front door: it checks it is you, then asks for the search."
 MODE_CHOICES = [
     ("tailscale", "Tailscale only: searches and hub run here, for your own devices"),

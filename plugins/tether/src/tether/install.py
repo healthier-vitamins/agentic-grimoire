@@ -19,6 +19,7 @@ __all__ = [
     "ROLES_BY_MODE",
     "Install",
     "SetupError",
+    "env_values",
     "is_written",
     "one_line",
     "write_private_file",
@@ -130,6 +131,10 @@ class Install:
     def env_path(self, role: str) -> Path:
         return self.config_dir / f"{role}.env"
 
+    def settings_path(self, role: str) -> Path:
+        """The file a role's service takes its settings from when it starts."""
+        return self.token_path if role == "cloudflared" else self.env_path(role)
+
     def unit(self, role: str) -> str:
         return f"{self.name}-{role}.service"
 
@@ -147,8 +152,12 @@ class Install:
             return {}
         try:
             state = json.loads(self.state_path.read_text())
-        except json.JSONDecodeError:
-            return {}
+        except (OSError, ValueError) as error:
+            raise SetupError(
+                f"{self.state_path} is there but cannot be read ({type(error).__name__})",
+                you="repair that file or restore a copy of it; to start over, move the folder"
+                f" {self.config_dir} aside and run setup again",
+            ) from None
         is_ours = isinstance(state, dict) and state.get("made_by") == STATE_MADE_BY
         return state if is_ours else {}
 
@@ -161,13 +170,7 @@ class Install:
         """The variables setup wrote for one service; {} when it wrote none."""
         if not self.env_path(role).is_file():
             return {}
-        values = {}
-        for line in self.env_path(role).read_text().splitlines():
-            if line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            values[key] = value
-        return values
+        return env_values(self.env_path(role).read_text())
 
     def foreign_files(self) -> list[Path]:
         """Folders and unit files of this name that setup did not make."""
@@ -184,6 +187,21 @@ class Install:
             if is_present and not (path.is_file() and path.read_text().startswith(MARKER)):
                 foreign.append(path)
         return foreign
+
+
+def env_values(text: str) -> dict[str, str]:
+    """The variables of an environment file.
+
+    >>> env_values("# Made by tether setup.\\nTETHER_HUB_PORT=8098\\n")
+    {'TETHER_HUB_PORT': '8098'}
+    """
+    values = {}
+    for line in text.splitlines():
+        if line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key] = value
+    return values
 
 
 def is_written(path: Path, content: str) -> bool:

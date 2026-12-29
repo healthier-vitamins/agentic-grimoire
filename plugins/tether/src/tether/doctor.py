@@ -16,9 +16,9 @@ import httpx
 
 from tether import web_search as web_search_module
 from tether.devices import load_devices
-from tether.host import is_active, is_lingering
-from tether.install import PRIVATE_FILE_MODE, ROLES_BY_MODE, Install, SetupError
-from tether.probes import http_answer, list_tools
+from tether.host import is_active, is_lingering, loaded_by
+from tether.install import PRIVATE_FILE_MODE, ROLES_BY_MODE, Install, SetupError, env_values
+from tether.probes import NEXUS_CHECK_PATH, ask_hub_about_nexus, http_answer, list_tools
 from tether.tailscale import Tailnet, own_host, read_tailnet, serve_target
 
 __all__ = [
@@ -30,6 +30,7 @@ __all__ = [
     "check_tailnet",
     "check_web_facts",
     "hub_local_url",
+    "is_behind",
     "nexus_url",
     "run_doctor",
     "service_fingerprint",
@@ -40,12 +41,18 @@ PROGRAM_FIXES = {
     "cloudflared": "install cloudflared: https://pkg.cloudflare.com/index.html",
 }
 TUNNEL_DOWN_STATUSES = (502, 530)  # Cloudflare's answers when no cloudflared is connected
+# shortcut: cloudflared reads its token from its file, so only the file's time can show a change.
+# A clock stepped back by more than this fails a healthy tunnel, and a file changed this soon
+# after the start passes; raise it if time sync steps the clock further.
+CLOCK_STEP_TOLERANCE_SECONDS = 5
 
 type Check = Callable[[], str]
 
 
 def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -> int:
-    """0 when every check passes, 1 otherwise. Every check runs, so one fault hides none."""
+    """0 when every check passes, 1 otherwise. A check that needs a failed one is left out,
+    so each fault is reported once, at its cause.
+    """
     state = install.read_state()
     if state.get("mode") not in ROLES_BY_MODE:
         print(f"  FAIL  setup: {install.name} has not been set up on this computer")
@@ -53,10 +60,15 @@ def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -
         return 1
     print(f"tether doctor: {state['mode']} setup in {install.config_dir}")
     failures = 0
-    for name, check in _checks(install, state, transport):
+    broken: set[str] = set()  # the checks that failed, or were left out
+    for name, needs, check in _checks(install, state, transport):
+        if broken.intersection(needs):
+            broken.add(name)
+            continue
         try:
             print(f"  ok    {name}: {check()}")
         except SetupError as error:
+            broken.add(name)
             failures += 1
             print(f"  FAIL  {name}: {error}")
             print(f"        you: {error.you or 'run setup again'}")
@@ -66,35 +78,48 @@ def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -
 
 def _checks(
     install: Install, state: dict, transport: httpx.BaseTransport | None
-) -> list[tuple[str, Check]]:
-    """(name, check) pairs in the order a request travels, for the services this mode runs."""
+) -> list[tuple[str, tuple[str, ...], Check]]:
+    """(name, needs, check) in the order a request travels, for the services this mode runs.
+
+    `needs` names the earlier checks this one cannot pass without.
+    """
     mode = state["mode"]
     roles = ROLES_BY_MODE[mode]
-    checks: list[tuple[str, Check]] = [
-        ("uv", lambda: check_program("uv")),
-        ("tether command", lambda: _check_command(state)),
-    ]
+    checks: list[tuple[str, tuple[str, ...], Check]] = []
+
+    def add(name: str, check: Check, *needs: str) -> None:
+        checks.append((name, needs, check))
+
+    add("uv", lambda: check_program("uv"))
+    add("tether command", lambda: _check_command(state))
     if "nexus" in roles:
-        checks.append(("scout", check_web_facts))
+        add("scout", check_web_facts)
     if "cloudflared" in roles:
-        checks.append(("cloudflared", lambda: check_program("cloudflared")))
-    checks.append(("linger", _check_linger))
+        add("cloudflared", lambda: check_program("cloudflared"))
+    add("linger", _check_linger)
     if mode != "cloudflare":
-        checks.append(("Tailscale", lambda: _describe(check_tailnet(mode))))
+        add("Tailscale", lambda: _describe(check_tailnet(mode)))
     for role in roles:
-        checks.append((f"{role} settings", lambda role=role: _check_settings(install, role)))
+        add(f"{role} settings", lambda role=role: _check_settings(install, role))
+    unit_needs = {"nexus": ["scout"], "hub": [], "cloudflared": ["cloudflared"]}
+    if mode == "split-home":
+        unit_needs["nexus"].append("Tailscale")  # nexus listens on the tailnet address
     for role in roles:
-        checks.append((install.unit(role), lambda role=role: _check_service(install, role)))
+        needs = (f"{role} settings", *unit_needs[role])
+        add(install.unit(role), lambda role=role: _check_service(install, role), *needs)
     if "nexus" in roles:
-        checks.append(("nexus", lambda: check_nexus(nexus_url(install))))
+        add("nexus", lambda: check_nexus(nexus_url(install)), install.unit("nexus"))
     if "hub" in roles:
-        checks.append(("hub", lambda: check_hub(hub_local_url(install))))
-        checks.append(("hub to nexus", lambda: check_nexus_link(install)))
+        add("hub", lambda: check_hub(hub_local_url(install)), install.unit("hub"))
+        way_to_nexus = "Tailscale" if mode == "split-server" else "nexus"
+        add("hub to nexus", lambda: check_nexus_link(install), "hub", way_to_nexus)
     if mode == "tailscale":
-        checks.append(("tailscale serve", lambda: _check_serve(install)))
-        checks.append(("front door", lambda: _check_tailnet_door(install, state)))
+        add("tailscale serve", lambda: _check_serve(install), "Tailscale")
+        needs = ("hub to nexus", "tailscale serve")  # it says the hub offers web_search
+        add("front door", lambda: _check_tailnet_door(install, state), *needs)
     if "cloudflared" in roles:
-        checks.append(("front door", lambda: _check_published(state, transport)))
+        needs = ("hub", install.unit("cloudflared"))
+        add("front door", lambda: _check_published(state, transport), *needs)
     return checks
 
 
@@ -157,7 +182,7 @@ def _describe(tailnet: Tailnet) -> str:
 
 
 def _check_settings(install: Install, role: str) -> str:
-    paths = [install.token_path if role == "cloudflared" else install.env_path(role)]
+    paths = [install.settings_path(role)]
     if role == "hub":
         paths.append(install.config_dir / "devices.toml")
     for path in paths:
@@ -195,24 +220,33 @@ def _check_service(install: Install, role: str) -> str:
             you=f"run `systemctl --user restart {unit}`; if it stops again, read"
             f" `journalctl --user -u {unit} -n 50`",
         )
-    if role == "nexus" and _is_behind(install, role):
+    settings = install.settings_path(role).read_text()
+    if is_behind(install, role, install.unit_path(role).read_text(), settings):
         raise SetupError(
-            "the service started before the scout or tether code installed now",
+            "the service was not started with the settings, scout and tether code here now",
             you="run setup again to restart it",
         )
     return "running"
 
 
-def _is_behind(install: Install, role: str) -> bool:
-    """Whether what setup last started this service with differs from what is here now."""
+def is_behind(install: Install, role: str, unit_text: str, settings: str) -> bool:
+    """Whether a running service has to be restarted to hold what is here now: setup last
+    started it with another unit, settings or code; or its process holds other values than its
+    settings file. cloudflared reads its token from the file, so there the file must not have
+    changed after the process started.
+    """
     state = install.read_state()
-    wanted = service_fingerprint(
-        role,
-        install.unit_path(role).read_text(),
-        install.env_path(role).read_text() if install.env_path(role).is_file() else "",
-        state.get("installed_source", ""),
-    )
-    return state.get("running", {}).get(install.unit(role)) != wanted
+    wanted = service_fingerprint(role, unit_text, settings, state.get("installed_source", ""))
+    if state.get("running", {}).get(install.unit(role)) != wanted:
+        return True
+    path = install.settings_path(role)
+    loaded = loaded_by(install.unit(role))
+    if loaded is None or not path.is_file():
+        return True
+    started, environment = loaded
+    if role == "cloudflared":
+        return path.stat().st_mtime > started + CLOCK_STEP_TOLERANCE_SECONDS
+    return any(environment.get(name) != value for name, value in env_values(settings).items())
 
 
 def service_fingerprint(role: str, unit_text: str, settings: str, installed_source: str) -> str:
@@ -260,21 +294,33 @@ def check_hub(url: str) -> str:
 
 
 def check_nexus_link(install: Install) -> str:
-    """The hub's own address and secret for nexus, tried the way the hub uses them."""
+    """The running hub tries nexus with what it holds now, which the files may not."""
     settings = install.read_env("hub")
-    url = settings.get("TETHER_NEXUS_URL", "")
-    try:
-        tools = list_tools(url, settings.get("TETHER_NEXUS_SECRET", ""))
-    except Exception as error:  # the MCP client raises many kinds, some grouped
+    url = hub_local_url(install).removesuffix("/mcp") + NEXUS_CHECK_PATH
+    status, problem = ask_hub_about_nexus(url, settings.get("TETHER_NEXUS_SECRET", ""))
+    if status == 200:
+        return "nexus accepts the hub and offers web_search"
+    if status == 401:
         raise SetupError(
-            f"the hub cannot use nexus at {url} ({type(error).__name__})",
-            you="check that the home computer is on and on Tailscale; if its pairing line"
+            "the running hub holds another nexus secret than hub.env",
+            you="run setup again to restart it",
+        )
+    if status == 403:
+        raise SetupError(
+            f"the hub refuses every search: {problem}",
+            you='give it a [nexus] table with offers = ["web_search"]',
+        )
+    if install.read_state().get("mode") == "split-server":
+        advice = (
+            "check that the home computer is on and on Tailscale; if its pairing line"
             f" changed, delete {install.env_path('hub')} here, run setup again and paste"
-            " the new one",
-        ) from None
-    if "web_search" not in tools:
-        raise SetupError("nexus does not offer web_search", you="run setup again on it")
-    return "nexus accepts the hub and offers web_search"
+            " the new one"
+        )
+    else:
+        journal = f"journalctl --user -u {install.unit('nexus')} -n 50"
+        advice = f"run setup again; if it stays, read `{journal}`"
+    nexus = settings.get("TETHER_NEXUS_URL", "")
+    raise SetupError(f"the hub cannot use nexus at {nexus} ({problem or status})", you=advice)
 
 
 def _check_serve(install: Install) -> str:

@@ -2,10 +2,12 @@
 
 import contextlib
 import getpass
+import os
 import shutil
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from tether.install import MARKER, SetupError
@@ -15,6 +17,8 @@ __all__ = [
     "is_active",
     "is_holding",
     "is_lingering",
+    "is_listening",
+    "loaded_by",
     "remove_unit",
     "render_unit",
     "require_linux_with_systemd",
@@ -146,22 +150,50 @@ def is_holding(unit: str, address: str, port: int) -> bool:
     """True when the unit's own process listens on exactly this IPv4 address and port,
     e.g. ("tether-hub.service", "127.0.0.1", 8098). A port that only answers may be another's.
     """
-    _, process_id = _systemctl("show", "--property=MainPID", "--value", unit)
-    if not process_id.isdecimal() or process_id == "0":
+    process_id = _main_process(unit)
+    if not process_id:
         return False
     open_files = set()
     for descriptor in Path(f"/proc/{process_id}/fd").glob("*"):
         with contextlib.suppress(OSError):  # closed while we looked
             open_files.add(str(descriptor.readlink()))
-    # /proc/net/tcp writes an address as its 32-bit number in this machine's byte order
-    number = int.from_bytes(socket.inet_aton(address), sys.byteorder)
-    wanted = f"{number:08X}:{port:04X}"
-    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
-        fields = line.split()
-        local_address, state, inode = fields[1], fields[3], fields[9]
-        if local_address == wanted and state == LISTENING and f"socket:[{inode}]" in open_files:
+    wanted = _table_address(address, port)
+    return any(
+        local_address == wanted and f"socket:[{inode}]" in open_files
+        for local_address, inode in _listening_sockets(Path("/proc/net/tcp"))
+    )
+
+
+def is_listening(address: str, port: int) -> bool:
+    """True when any program's socket takes this IPv4 address and port: one bound to the
+    address itself or to every address.
+    """
+    every_address = {f"{0:08X}:{port:04X}", f"{0:032X}:{port:04X}"}  # 0.0.0.0 and ::
+    wanted = every_address | {_table_address(address, port)}
+    for table in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+        if any(local_address in wanted for local_address, _ in _listening_sockets(table)):
             return True
     return False
+
+
+def loaded_by(unit: str) -> tuple[float, dict[str, str]] | None:
+    """When the unit's process started, in Unix seconds, and the environment it was given;
+    None when nothing runs. The start is worked out from the clock as it reads now, so a clock
+    step since then moves it.
+    """
+    process_id = _main_process(unit)
+    if not process_id:
+        return None
+    try:
+        status = Path(f"/proc/{process_id}/stat").read_text()
+        entries = Path(f"/proc/{process_id}/environ").read_bytes().decode(errors="replace")
+    except OSError:
+        return None
+    # the program's name ends at the last ")"; the 20th word after it counts ticks since boot
+    ticks_after_boot = int(status.rsplit(")", 1)[1].split()[19])
+    booted = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
+    started = booted + ticks_after_boot / os.sysconf("SC_CLK_TCK")
+    return started, dict(entry.split("=", 1) for entry in entries.split("\0") if "=" in entry)
 
 
 def enable_and_restart(unit: str) -> None:
@@ -177,6 +209,28 @@ def remove_unit(unit: str, path: Path) -> None:
         raise SetupError(f"systemctl --user disable --now {unit} failed: {output}")
     path.unlink(missing_ok=True)
     _systemctl("daemon-reload")
+
+
+def _main_process(unit: str) -> str:
+    """The process id of a running unit, or ""."""
+    _, process_id = _systemctl("show", "--property=MainPID", "--value", unit)
+    return process_id if process_id.isdecimal() and process_id != "0" else ""
+
+
+def _table_address(address: str, port: int) -> str:
+    """How /proc/net/tcp writes it: the address as a 32-bit number in this machine's byte
+    order, then the port, both in hexadecimal.
+    """
+    number = int.from_bytes(socket.inet_aton(address), sys.byteorder)
+    return f"{number:08X}:{port:04X}"
+
+
+def _listening_sockets(table: Path) -> list[tuple[str, str]]:
+    """(local address, inode) of each listening socket; [] without IPv6 and its table."""
+    if not table.is_file():
+        return []
+    rows = [line.split() for line in table.read_text().splitlines()[1:]]
+    return [(row[1], row[9]) for row in rows if row[3] == LISTENING]
 
 
 def _systemctl(*arguments: str) -> tuple[int, str]:

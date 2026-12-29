@@ -72,6 +72,7 @@ def _hub_settings(
         "TETHER_DATA": str(install.config_dir / "data"),
         "TETHER_NEXUS_URL": url,
         "TETHER_NEXUS_SECRET": secret,
+        "TETHER_NEXUS_UNIT": install.unit("nexus"),
         "TETHER_HUB_BIND": "127.0.0.1",
         "TETHER_HUB_PORT": str(install.hub_port),
     }

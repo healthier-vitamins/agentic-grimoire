@@ -40,6 +40,7 @@ from tether.doctor import (
     check_tailnet,
     check_web_facts,
     hub_local_url,
+    is_behind,
     nexus_url,
     service_fingerprint,
 )
@@ -48,6 +49,7 @@ from tether.host import (
     is_active,
     is_holding,
     is_lingering,
+    is_listening,
     remove_unit,
     render_unit,
     require_linux_with_systemd,
@@ -192,6 +194,12 @@ class _Setup:
         if self.answers.mode == "tailscale":
             self._require_free_serve_port()
         self._require_no_other_command()
+        is_one_port = self.install.hub_port == self.install.nexus_port
+        if is_one_port and {"nexus", "hub"} <= set(self.roles):
+            raise SetupError(
+                f"the hub and nexus cannot share port {self.install.hub_port}",
+                you="change TETHER_SETUP_HUB_PORT or TETHER_SETUP_NEXUS_PORT",
+            )
         for role, address, port in self._listening_ports():
             unit = self.install.unit(role)
             is_taken = not is_holding(unit, address, port) and not _is_port_free(address, port)
@@ -234,6 +242,12 @@ class _Setup:
             raise SetupError(
                 f"tailscale serve port {port} already forwards to {found}",
                 you="rerun with TETHER_SETUP_SERVE_PORT=<another port>",
+            )
+        # behind an entry of ours the listener is tailscaled itself, so only a new port is checked
+        if not found and is_listening(self.tailnet.address, port):
+            raise SetupError(
+                f"port {port} on {self.tailnet.address} is already in use",
+                you="stop what uses it, or rerun with TETHER_SETUP_SERVE_PORT=<another port>",
             )
 
     def _listening_ports(self) -> list[tuple[str, str, int]]:
@@ -384,9 +398,7 @@ class _Setup:
         """Restarts only when the unit, its settings or the installed code changed."""
         unit = self.install.unit(role)
         path = self.install.unit_path(role)
-        settings_path = self.install.token_path
-        if role != "cloudflared":
-            settings_path = self.install.env_path(role)
+        settings_path = self.install.settings_path(role)
         settings = settings_path.read_text() if settings_path.is_file() else ""
         text, fingerprint, is_current = self._wanted_service(role, settings)
         if is_current:
@@ -412,8 +424,8 @@ class _Setup:
         is_current = (
             path.is_file()
             and path.read_text() == text
-            and state.get("running", {}).get(unit) == fingerprint
             and is_active(unit)
+            and not is_behind(self.install, role, text, settings)
         )
         return text, fingerprint, is_current
 

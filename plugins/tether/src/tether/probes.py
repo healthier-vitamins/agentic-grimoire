@@ -11,7 +11,16 @@ from mcp.types import TextContent
 
 from .nexus_client import first_cause
 
-__all__ = ["http_answer", "list_tools", "wait_until", "web_search"]
+__all__ = [
+    "NEXUS_CHECK_PATH",
+    "ask_hub_about_nexus",
+    "http_answer",
+    "list_tools",
+    "wait_until",
+    "web_search",
+]
+
+NEXUS_CHECK_PATH = "/nexus-check"  # the hub's answer to setup and doctor, from this computer only
 
 PROBE_TIMEOUT_SECONDS = 10
 SEARCH_TIMEOUT_SECONDS = 300  # nexus gives a search up at 240 s
@@ -27,6 +36,16 @@ def http_answer(url: str, transport: httpx.BaseTransport | None = None) -> tuple
     except httpx.HTTPError as error:
         return 0, str(error) or type(error).__name__
     return response.status_code, response.headers.get("www-authenticate", "")
+
+
+def ask_hub_about_nexus(url: str, secret: str) -> tuple[int, str]:
+    """(status, why) of the running hub trying nexus; (0, why) with no answer."""
+    try:
+        with httpx.Client(timeout=PROBE_TIMEOUT_SECONDS, trust_env=False) as client:
+            response = client.get(url, headers={"Authorization": f"Bearer {secret}"})
+    except (httpx.HTTPError, ValueError) as error:  # ValueError: a secret no header can carry
+        return 0, type(error).__name__
+    return response.status_code, response.text.strip()
 
 
 def wait_until(is_true, seconds: float) -> bool:
