@@ -146,6 +146,9 @@ def print_link(state):
 
 def run_hook():
     hook_input = json.load(sys.stdin)
+    # A subagent reads the main chat's transcript too, and only its hook input has an agent ID.
+    if "agent_id" in hook_input:
+        return
     with open(hook_input["transcript_path"], encoding="utf-8", errors="replace") as transcript:
         message = reload_message(linked_state(transcript, hook_input["session_id"]))
     if message:
