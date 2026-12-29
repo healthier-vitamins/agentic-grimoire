@@ -14,6 +14,7 @@ Scout never edits a file you made: config files are written only when missing, a
 commands it adds go in ~/.local/bin.
 """
 
+import argparse
 import json
 import os
 import platform
@@ -54,7 +55,15 @@ COMMANDS = (
     "web-weekly-review",
     "analyze-web-logs",
 )
+PLATFORMS = (
+    "linux-amd64",
+    "linux-arm64",
+    "darwin-arm64",
+    "darwin-amd64",
+    "windows-amd64",
+)
 LOCAL_MODEL = "gemma4:12b"
+ENGINE_FAILING_PERCENT = 90  # share of an engine's searches that ended in an error
 STACK_TIMEOUT_SECONDS = 300  # the first Neko build downloads about 1 GB
 COMPARE_COST = (
     "Comparison is on: every web-facts query also runs one Claude search (Haiku, about $0.01 of your "
@@ -67,7 +76,7 @@ COMPARE_COST = (
 PORT_TAKEN = "port is already allocated|address already in use|ports are not available"
 
 URLS = {
-    "searxng": "http://127.0.0.1:8888/search?q=scout&format=json",
+    "searxng": "http://127.0.0.1:8888/healthz",  # asking a search would send one
     "crawl4ai": "http://127.0.0.1:11235/health",
     "cdp": "http://127.0.0.1:9222/json/version",
     "viewer": "http://127.0.0.1:8090/",
@@ -205,7 +214,7 @@ def version_at_least(text, minimum):
 def read_config():
     try:
         return tomllib.loads(CONFIG_FILE.read_text())
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, ValueError):  # ValueError: bad TOML, or not UTF-8
         return {}
 
 
@@ -238,10 +247,10 @@ class Step:
 
 def check_python():
     if version_at_least(sys.version, (3, 11)) and PYTHON_RECORD.exists():
-        return (
-            True,
-            f"Python {platform.python_version()} at {PYTHON_RECORD.read_text().strip()}",
-        )
+        recorded = PYTHON_RECORD.read_text().strip()
+        if not os.access(recorded, os.X_OK):
+            return False, f"the recorded Python {recorded} is gone"
+        return True, f"Python {platform.python_version()} at {recorded}"
     return False, "the hooks need Python 3.11 or newer recorded"
 
 
@@ -298,7 +307,7 @@ CONFIG_FILES = {
         'viewer_url = "http://localhost:8090"\n'
     ),
     STACK_ENV: lambda: (
-        "# Read by stack/compose.yaml. Change a port only if it clashes; the tools expect these.\n"
+        "# Read by stack/compose.yaml. The ports are fixed there, since the tools expect them.\n"
         f"SCOUT_TZ={local_timezone()}\n"
         "SCOUT_NEKO_BASE=ghcr.io/m1k1o/neko/google-chrome:latest\n"
         "# The address your viewer's browser reaches Neko's video on, and the address to publish\n"
@@ -339,11 +348,50 @@ def local_timezone():
     return target.split("zoneinfo/", 1)[1] if "zoneinfo/" in target else "UTC"
 
 
+def config_problem(path):
+    """Why a config file that is there cannot be used, or None."""
+    if path == SEARXNG_SETTINGS:
+        # The SearXNG container takes this file over (mode 600), so only its size can be read.
+        return None if path.stat().st_size else "is empty"
+    try:
+        text = path.read_text()
+        # An empty sign-in list of your own only means you have added no sites.
+        if not text.strip() and path != LOCAL_CATALOG:
+            return "is empty"
+        if path.suffix == ".toml":
+            tomllib.loads(text)
+    except OSError as error:
+        return f"cannot be read: {error.strerror}"
+    except UnicodeDecodeError as error:
+        line = error.object.count(b"\n", 0, error.start) + 1
+        return f"cannot be read: not UTF-8 text at line {line}"
+    except tomllib.TOMLDecodeError as error:
+        last_line = f"at line {len(text.splitlines())}, end of document"
+        return f"cannot be read: {str(error).replace('at end of document', last_line)}"
+    if path == CRAWL4AI_ENV and not re.search(r"(?m)^CRAWL4AI_API_TOKEN=\S", text):
+        return "has no CRAWL4AI_API_TOKEN line"
+    return None
+
+
+def unusable_config():
+    """Every config file that is there but cannot be used, with why and what to do."""
+    faults = []
+    for path in [*CONFIG_FILES, LOCAL_CATALOG]:
+        problem = config_problem(path) if path.exists() else None
+        if problem:
+            faults.append(f"{path} {problem}")
+    if faults:
+        faults.append("fix it, or delete it and rerun `scout setup`")
+    return "; ".join(faults)
+
+
 def check_config():
     missing = [str(path) for path in CONFIG_FILES if not path.exists()]
-    return (not missing), (
-        "all present" if not missing else f"missing: {', '.join(missing)}"
-    )
+    faults = [f"missing: {', '.join(missing)}"] if missing else []
+    unusable = unusable_config()
+    if unusable:
+        faults.append(unusable)
+    return (not faults), "; ".join(faults) or "all present"
 
 
 def apply_config():
@@ -358,6 +406,9 @@ def apply_config():
         ) as file:
             file.write(content())
         written.append(path.name)
+    unusable = unusable_config()
+    if unusable:
+        raise RuntimeError(unusable)  # a file of yours is never written over
     return f"wrote {', '.join(written)}"
 
 
@@ -391,12 +442,104 @@ def check_stack():
     )
 
 
+def searxng_json(address):
+    with urllib.request.urlopen(
+        urllib.parse.urljoin(URLS["searxng"], address), timeout=5
+    ) as response:
+        return json.load(response)
+
+
+def check_engines():
+    """Fail when SearXNG's own record shows every web engine failing. Sends no search.
+
+    shortcut: the record covers every search since SearXNG started, so an engine that broke
+    after many good ones still reads as working; only a search can tell, so send one if that bites.
+    """
+    try:
+        engines = searxng_json("/config")["engines"]
+        errors = searxng_json("/stats/errors")
+    except (OSError, ValueError):
+        return True, "not known while SearXNG is down"
+    web = [
+        engine["name"]
+        for engine in engines
+        if engine["enabled"]
+        and "general" in engine["categories"]
+        and not {"translate", "currency"} & set(engine["categories"])
+    ]
+    failing = []
+    for name in web:
+        percentages = [
+            record["percentage"]
+            for record in errors.get(name, [])
+            if not record["secondary"]
+        ]
+        if sum(percentages) >= ENGINE_FAILING_PERCENT:
+            failing.append(name)
+    if web and failing == web:
+        return False, f"every web engine is failing: {', '.join(web)}"
+    return True, "no record of every web engine failing"
+
+
+def broken_services():
+    """The services whose container can never work as it is, to be made anew.
+
+    A container that lost a port clash keeps no network or no ports, and `compose up` starts
+    that same container again, so it never answers.
+    """
+    _, listed = run(compose("config", "--services"))
+    defined = set(listed.splitlines())
+    _, listed = run(compose("ps", "--all", "--quiet"))
+    ids = re.findall(r"^[0-9a-f]{64}$", listed, re.MULTILINE)
+    if not ids:
+        return []
+    code, inspected = run(["docker", "inspect", *ids])
+    if code != 0:
+        return []
+    broken = []
+    for container in json.loads(inspected):
+        labels = container["Config"]["Labels"]
+        service = labels.get("com.docker.compose.service")
+        if labels.get("com.docker.compose.oneoff") == "True" or service not in defined:
+            continue  # a `compose run` leftover, or a service no longer in the file
+        if is_broken(container):
+            broken.append(service)
+    return broken
+
+
+def is_broken(container):
+    """Whether `docker inspect` shows a container never started, or without its network or ports.
+
+    A healthy one is never broken, since remaking it would close the tabs Neko is signed in to.
+
+    >>> clash = {
+    ...     "State": {"Status": "running"},
+    ...     "HostConfig": {"NetworkMode": "scout_default", "PortBindings": {"8080/tcp": [{}]}},
+    ...     "NetworkSettings": {"Networks": {}, "Ports": {}},
+    ... }
+    >>> is_broken(clash)
+    True
+    """
+    status = container["State"]["Status"]
+    host, network = container["HostConfig"], container["NetworkSettings"]
+    never_started = status == "created"
+    borrows_a_network = host["NetworkMode"].startswith("container:")
+    without_network = not network["Networks"] and not borrows_a_network
+    published = any((network["Ports"] or {}).values())
+    without_ports = status == "running" and host["PortBindings"] and not published
+    return bool(never_started or without_network or without_ports)
+
+
 def apply_stack():
     # Pull Neko's base by name first, so the daily update check finds it tagged locally.
     neko_base = stack_setting(
         "SCOUT_NEKO_BASE", "ghcr.io/m1k1o/neko/google-chrome:latest"
     )
     code, output = run(["docker", "pull", "-q", neko_base], timeout=1800)
+    broken = broken_services() if code == 0 else []
+    if broken:
+        remake = ["up", "-d", "--build", "--force-recreate", "--no-deps", *broken]
+        code, output = run(compose(*remake), timeout=1800)
     if code == 0:
         code, output = run(compose("up", "-d", "--build"), timeout=1800)
     if code != 0:
@@ -413,7 +556,8 @@ def apply_stack():
     while time.time() < deadline:
         done, detail = check_stack()
         if done:
-            return "running with the current config"
+            remade = f"remade {', '.join(broken)}; " if broken else ""
+            return f"{remade}running with the current config"
         time.sleep(3)
     raise RuntimeError(
         f"the stack started but is {detail} after {STACK_TIMEOUT_SECONDS}s; see `{' '.join(compose('logs'))}`"
@@ -470,6 +614,30 @@ def points_elsewhere(name, entry):
     return f":{urllib.parse.urlsplit(URLS[service]).port}" not in entry
 
 
+def holds_stale_token(cli, entry):
+    """Whether this machine's Crawl4AI is registered with a token other than the current one.
+
+    `entry` is what `mcp get` printed. Claude redacts the header there, so for Claude the
+    token is read from its user config instead.
+    """
+    if cli == "claude":
+        folder = os.environ.get("CLAUDE_CONFIG_DIR")
+        config = Path(folder or HOME) / ".claude.json"
+        try:
+            servers = json.loads(config.read_text()).get("mcpServers", {})
+        except (OSError, ValueError):
+            return False
+        entry = json.dumps(servers.get("crawl4ai", {}))
+    port = urllib.parse.urlsplit(URLS["crawl4ai"]).port
+    held = re.search(r"Bearer ([^\s\"\\$]+)", entry)  # a ${VARIABLE} is left alone
+    if not held or not re.search(rf"//(localhost|127\.0\.0\.1):{port}/", entry):
+        return False
+    try:
+        return held[1] != crawl4ai_token()
+    except (OSError, ValueError, RuntimeError):
+        return False  # the Config files step says what is wrong with the token file
+
+
 def check_mcp(cli):
     def check():
         if not shutil.which(cli):
@@ -485,7 +653,10 @@ def check_mcp(cli):
                 f"; {', '.join(elsewhere)} points elsewhere and is left as it is "
                 f"(for scout's, `{cli} mcp remove <name>`, then `scout setup`)"
             )
-        return (not missing), detail
+        stale = "crawl4ai" in present and holds_stale_token(cli, present["crawl4ai"])
+        if stale:
+            detail += f"; crawl4ai holds a different token from {CRAWL4AI_ENV}"
+        return (not missing and not stale), detail
 
     return check
 
@@ -493,6 +664,12 @@ def check_mcp(cli):
 def apply_mcp(cli):
     def apply():
         present = registered_mcp(cli)
+        if "crawl4ai" in present and holds_stale_token(cli, present["crawl4ai"]):
+            scope = ["--scope", "user"] if cli == "claude" else []
+            code, output = run([cli, "mcp", "remove", *scope, "crawl4ai"])
+            if code != 0:
+                raise RuntimeError(f"{cli} mcp remove crawl4ai failed: {output[-300:]}")
+            del present["crawl4ai"]
         added = []
         for name, (claude_arguments, codex_arguments) in MCP_SERVERS.items():
             if name in present:
@@ -512,6 +689,7 @@ def apply_mcp(cli):
             ]
             code, output = run(command, timeout=60)
             if code != 0:
+                output = re.sub(r"Bearer \S+", "Bearer <token>", output)
                 raise RuntimeError(f"{cli} mcp add {name} failed: {output[-300:]}")
             added.append(name)
         return f"added {', '.join(added)}"
@@ -524,7 +702,17 @@ def command_wrapper(name):
     return f'#!/bin/sh\n# Added by scout setup; runs scout\'s {name}.\nexec "{CURRENT_LINK}/bin/{name}" "$@"\n'
 
 
+def someone_elses(path):
+    """Whether a file sits where scout's command goes and is not scout's."""
+    return path.exists() and "scout" not in path.read_text(errors="replace")
+
+
 def check_commands():
+    foreign = [name for name in COMMANDS if someone_elses(COMMANDS_DIR / name)]
+    if foreign:
+        return False, (
+            f"not scout's: {', '.join(foreign)} in {COMMANDS_DIR} (move it aside)"
+        )
     stale = [name for name in COMMANDS if not (COMMANDS_DIR / name).exists()]
     if not CURRENT_LINK.exists():
         stale.append(str(CURRENT_LINK))
@@ -545,7 +733,7 @@ def apply_commands():
     added = []
     for name in COMMANDS:
         path = COMMANDS_DIR / name
-        if path.exists() and "scout" not in path.read_text(errors="replace"):
+        if someone_elses(path):
             raise RuntimeError(
                 f"{path} exists and is not scout's; move it aside and rerun"
             )
@@ -664,6 +852,16 @@ def steps():
             needs_user=docker_missing,
         ),
         Step(
+            "Search engines (SearXNG)",
+            check_engines,
+            hints={
+                "any": "http://127.0.0.1:8888/stats shows why; engines are set in "
+                f"{SEARXNG_SETTINGS}, and restarting SearXNG clears the record"
+            },
+            optional=True,
+            done_on_fresh_machine=True,
+        ),
+        Step(
             "MCP servers in Claude",
             check_mcp("claude"),
             apply_mcp("claude"),
@@ -721,23 +919,19 @@ def steps():
 # ---- commands -------------------------------------------------------------------------------
 
 
-def hint(step, platform_name):
+def hint(step, platform_name, detail):
     if step.name == "Docker" and platform_name.startswith("darwin"):
         return mac_docker_hint()
+    if step.name == "Docker" and detail == "Docker is not running":
+        return (
+            "start it (`sudo systemctl start docker`, or open Docker Desktop); "
+            "if it is running, add yourself to the docker group"
+        )
     return hint_for(step.hints, platform_name)
 
 
-def setup(arguments):
-    plan_only = "--plan" in arguments
-    platform_name = (
-        arguments[arguments.index("--platform") + 1]
-        if "--platform" in arguments
-        else detect_platform()
-    )
-    if platform_name != detect_platform() and not plan_only:
-        sys.exit(
-            "--platform only works with --plan: setup installs for the machine it runs on."
-        )
+def setup(plan_only=False, platform_name=None, compare=None):
+    platform_name = platform_name or detect_platform()
     print(
         f"scout setup for {platform_name}{' (plan only, nothing changes)' if plan_only else ''}\n"
     )
@@ -762,7 +956,7 @@ def setup(arguments):
         )
         if plan_only or user_only:
             action = (
-                f"you: {hint(step, platform_name)}"
+                f"you: {hint(step, platform_name, detail)}"
                 if user_only
                 else f"would {step.plan}"
             )
@@ -780,8 +974,8 @@ def setup(arguments):
                 "\nSetup stopped here; fix this and rerun `scout setup` (finished steps are skipped)."
             )
         print(f"  done  {step.name}: {result}")
-    if "--no-compare" in arguments or "--compare" in arguments:
-        set_compare("--compare" in arguments, plan_only)
+    if compare is not None:
+        set_compare(compare, plan_only)
     print_compare_status()
     print_next_steps(blocked, plan_only)
 
@@ -871,11 +1065,14 @@ def viewer_line():
 def catalog():
     sites = []
     for path in (ROOT / "signin" / "catalog.toml", LOCAL_CATALOG):
-        if path.exists():
-            sites += [
-                {**site, "local": path == LOCAL_CATALOG}
-                for site in tomllib.loads(path.read_text()).get("site", [])
-            ]
+        if not path.exists():
+            continue
+        try:
+            listed = tomllib.loads(path.read_text()).get("site", [])
+        except (OSError, ValueError) as error:
+            print(f"skipping {path}: {error}", file=sys.stderr)
+            continue
+        sites += [{**site, "local": path == LOCAL_CATALOG} for site in listed]
     return sites
 
 
@@ -886,27 +1083,28 @@ def signed_in_before():
         return {}
 
 
-def pick_sites(sites, arguments):
-    """The catalog entries the user picked, by --sites or by answering the prompt.
+def pick_sites(sites, answer):
+    """The catalog entries a comma-separated answer names, each by number or by name.
+
+    A name the catalog lacks ends the program with exit 2.
 
     >>> sites = [{"name": "Google"}, {"name": "GitHub"}, {"name": "Booking.com"}]
-    >>> [s["name"] for s in pick_sites(sites, ["--sites", "github,booking.com"])]
+    >>> [s["name"] for s in pick_sites(sites, "github, 3")]
     ['GitHub', 'Booking.com']
     """
-    if "--sites" in arguments:
-        wanted = arguments[arguments.index("--sites") + 1].lower().split(",")
-    elif not sys.stdin.isatty():
-        return []  # listed only; an agent asks the user, then passes --sites
-    else:
-        answer = input(
-            "\nWhich sites? Numbers or names, comma-separated (blank for none): "
-        )
-        wanted = [part.strip().lower() for part in answer.split(",") if part.strip()]
+    by_choice = {}
+    for number, site in enumerate(sites, start=1):
+        by_choice[str(number)] = by_choice[site["name"].lower()] = site
     picked = []
-    for choice in wanted:
-        for number, site in enumerate(sites, start=1):
-            if choice in {str(number), site["name"].lower()} and site not in picked:
-                picked.append(site)
+    for choice in [part.strip().lower() for part in answer.split(",") if part.strip()]:
+        if choice not in by_choice:
+            print(
+                f"scout: unknown site: {choice} (`scout setup signin` lists them)",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        if by_choice[choice] not in picked:
+            picked.append(by_choice[choice])
     return picked
 
 
@@ -920,8 +1118,10 @@ def open_in_neko(url):
         pass
 
 
-def signin(arguments):
+def signin(sites_wanted=None, plan_only=False):
     sites = catalog()
+    # Before the list is printed, so a mistyped name gets its one line alone.
+    picked = pick_sites(sites, sites_wanted or "")
     before = signed_in_before()
     print(
         "Sites you can sign in to in Neko, so agents can read pages behind a login:\n"
@@ -933,11 +1133,15 @@ def signin(arguments):
             f"  {number:>2}. {site['name']}{' [yours]' if site['local'] else ''}{mark}: {site['why']}"
         )
     print(f"\nAdd a site to this list: {ROOT / 'signin' / 'README.md'}")
-    picked = pick_sites(sites, arguments)
+    if sites_wanted is None and sys.stdin.isatty():  # else an agent passes --sites
+        answer = input(
+            "\nWhich sites? Numbers or names, comma-separated (blank for none): "
+        )
+        picked = pick_sites(sites, answer)
     if not picked:
         return
     viewer = read_config().get("neko", {}).get("viewer_url", "http://localhost:8090")
-    if "--plan" in arguments:
+    if plan_only:
         print(
             f"\nwould open in Neko: {', '.join(site['login'] for site in picked)}, then the viewer at {viewer}"
         )
@@ -976,7 +1180,7 @@ def doctor():
             print(f"  ok    {step.name}: {detail}")
             continue
         failures += not step.optional
-        fix = "run `scout setup`" if step.apply else hint(step, platform_name)
+        fix = "run `scout setup`" if step.apply else hint(step, platform_name, detail)
         print(
             f"  {'warn' if step.optional else 'FAIL'}  {step.name}: {detail}\n        fix: {fix}"
         )
@@ -989,16 +1193,52 @@ def doctor():
     sys.exit(1 if failures else 0)
 
 
-def main():
-    arguments = sys.argv[1:]
-    if arguments[:2] == ["setup", "signin"]:
-        signin(arguments[2:])
-    elif arguments[:1] == ["setup"]:
-        setup(arguments[1:])
-    elif arguments[:1] == ["doctor"]:
+def parse_arguments(argv):
+    """The command line as a namespace. Anything unknown ends the program before it acts.
+
+    >>> parse_arguments(["setup", "--plan", "--no-compare"]).compare
+    False
+    """
+    parser = argparse.ArgumentParser(
+        prog="scout",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    setup_parser = commands.add_parser("setup", allow_abbrev=False)
+    setup_parser.add_argument("--plan", action="store_true", help="change nothing")
+    setup_parser.add_argument("--platform", choices=PLATFORMS, help="with --plan")
+    setup_parser.add_argument("--compare", action=argparse.BooleanOptionalAction)
+    signin_parser = setup_parser.add_subparsers(dest="what").add_parser(
+        "signin", allow_abbrev=False
+    )
+    signin_parser.add_argument("--sites", metavar="NAME,NAME")
+    # SUPPRESS keeps a --plan given before `signin`.
+    signin_parser.add_argument("--plan", action="store_true", default=argparse.SUPPRESS)
+    commands.add_parser("doctor", allow_abbrev=False)
+    arguments = parser.parse_args(argv)
+    if arguments.command == "setup":
+        other_machine = arguments.platform not in (None, detect_platform())
+        if other_machine and not arguments.plan:
+            setup_parser.error(
+                "--platform only works with --plan: setup installs for the machine it runs on"
+            )
+        if arguments.what == "signin" and (
+            arguments.platform or arguments.compare is not None
+        ):
+            setup_parser.error("--platform and --compare do not go with signin")
+    return arguments
+
+
+def main(argv=None):
+    arguments = parse_arguments(argv)
+    if arguments.command == "doctor":
         doctor()
+    elif arguments.what == "signin":
+        signin(arguments.sites, arguments.plan)
     else:
-        sys.exit(__doc__)
+        setup(arguments.plan, arguments.platform, arguments.compare)
 
 
 if __name__ == "__main__":
