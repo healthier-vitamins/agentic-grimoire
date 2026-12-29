@@ -315,6 +315,14 @@ def test_the_reload_names_only_questions_past_their_time(run_folder, tmp_path):
     assert "has passed for Q2." in hook_output(tmp_path, link)
 
 
+def test_midnight_written_as_24_00_does_not_stop_the_check_or_the_reload(run_folder, tmp_path):
+    notes = NOTES.replace("Ending: none", "Ending: end 2999-01-01 24:00").replace("Q2 title", "Q2 a (go ahead 2999-01-01 24:00)")
+    write(run_folder, "RUN.md", notes)
+    result = run_script("check_round.py", str(run_folder))
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "24:00" in hook_output(tmp_path, result.stdout)
+
+
 @pytest.mark.parametrize("year, has_come", [("2020", True), ("2999", False)])
 def test_no_round_starts_after_the_end_time(run_folder, tmp_path, year, has_come):
     write(run_folder, "RUN.md", NOTES.replace("Ending: none", f"Ending: end {year}-01-01 17:00, 30% left"))

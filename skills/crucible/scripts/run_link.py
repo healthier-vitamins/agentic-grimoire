@@ -79,7 +79,7 @@ def questions_past_their_time(notes, now):
         # Split before each "Q<number>" so that a time belongs to the question it follows.
         for question in re.split(r"(?=\bQ\d+\b)", line):
             time = re.search(r"go ahead (\d{4}-\d\d-\d\d \d\d:\d\d)", question)
-            if time and datetime.strptime(time.group(1), "%Y-%m-%d %H:%M") <= now:
+            if time and time.group(1) <= f"{now:%Y-%m-%d %H:%M}":
                 overdue.append(question.split()[0])
     return overdue
 
@@ -102,7 +102,7 @@ def end_has_come(notes, now):
     False
     """
     end = re.search(r"^- Ending:.*?\bend (\d{4}-\d\d-\d\d \d\d:\d\d)", notes, re.M)
-    return bool(end) and datetime.strptime(end.group(1), "%Y-%m-%d %H:%M") <= now
+    return bool(end) and end.group(1) <= f"{now:%Y-%m-%d %H:%M}"
 
 
 def reload_message(state):
