@@ -95,7 +95,6 @@ Tiers: `searxng`, `crawl4ai`, `neko`, `tinyfish`, `websearch`, `webfetch`, `cond
 
 ## Always
 
-- **Personal use only; never scrape.** Open only the pages the user's question needs, as a person would. Never copy a whole site, walk every page of a listing, harvest contact details or build a bulk dataset, even slowly enough for the gate. If a request needs that, say so and suggest the site's official API or export.
 - Do not use Firecrawl; the account has no credits.
 - Tell the user which tool provided the answer whenever a fallback was used.
 - End every answer that used the web with a `Sources:` section listing each page the answer relies on as a markdown link (`[title](URL)`), the way built-in WebSearch does, followed by a short note of what that page supplied (e.g. "`[AA Singapore](URL)`: IDP fee, outlets, processing time"). Mark pages known only from a search snippet as "(snippet only)", and say which claims, if any, came from no source.

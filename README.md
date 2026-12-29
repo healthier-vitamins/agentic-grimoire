@@ -180,8 +180,7 @@ Optional; not installed by the default command.
 Optional plugin. Scout gives Claude Code and Codex a web search stack that runs on your machine:
 Google in a real Chrome you can watch and sign in to (Neko), with SearXNG as the fallback, Crawl4AI
 to read pages, and a gate that paces every call, caches results and logs them. It installs on its
-own, without the grimoire or personal skills. It is for personal use only, not for scraping: the gate
-keeps to one person's pace, and the rule tells the agent to open only the pages a question needs.
+own, without the grimoire or personal skills.
 
 **Pairs with Familiar.** `familiar` looks for scout's `web-facts` command. With scout installed,
 Familiar searches with Google in Neko, reads pages locally, and shows a chart of what your search,
