@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from tether.install import one_line
+
 __all__ = ["format_sections", "owners_search"]
 
 WEB_FACTS_MODULE_NAME = "tether_web_facts"
@@ -76,7 +78,7 @@ def format_sections(discovery: dict, query: str, max_results: int) -> str:
         hits = discovery["hits"][search_name][query][:max_results]
         if state["status"] != "ok":
             reason = run.get("reason", "no reason given").removeprefix(f"{state['status']}: ")
-            body = f"{state['status']}: {reason}"
+            body = f"{state['status']}: {one_line(reason)}"
         elif not hits:
             body = "No results."
         else:
@@ -86,9 +88,10 @@ def format_sections(discovery: dict, query: str, max_results: int) -> str:
 
 
 def _hit_block(number: int, hit: dict) -> str:
-    lines = [f"{number}. {hit.get('title', '')}", hit["url"]]
+    # a page writes its own title and snippet; a line break there would fake a heading
+    lines = [f"{number}. {one_line(hit.get('title', ''))}", one_line(hit["url"])]
     if hit.get("snippet"):
-        lines.append(hit["snippet"])
+        lines.append(one_line(hit["snippet"]))
     return "\n".join(lines)
 
 

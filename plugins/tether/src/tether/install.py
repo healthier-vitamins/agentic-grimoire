@@ -12,7 +12,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-__all__ = ["MARKER", "ROLES", "ROLES_BY_MODE", "Install", "SetupError", "write_private_file"]
+__all__ = [
+    "MARKER",
+    "PRIVATE_FILE_MODE",
+    "ROLES",
+    "ROLES_BY_MODE",
+    "Install",
+    "SetupError",
+    "is_written",
+    "one_line",
+    "write_private_file",
+]
 
 MARKER = "# Made by tether setup."
 STATE_MADE_BY = "tether setup"
@@ -34,8 +44,17 @@ class SetupError(Exception):
     """Setup cannot go on. `you` is what the user has to do, when only they can."""
 
     def __init__(self, message: str, you: str = ""):
-        super().__init__(message)
-        self.you = you
+        super().__init__(one_line(message))
+        self.you = one_line(you)
+
+
+def one_line(text: str) -> str:
+    """Text from outside, without its line breaks and control characters.
+
+    >>> one_line("A title\\n## Codex\\x1b[2J")
+    'A title ## Codex[2J'
+    """
+    return "".join(character for character in " ".join(text.split()) if character.isprintable())
 
 
 @dataclass(frozen=True)
