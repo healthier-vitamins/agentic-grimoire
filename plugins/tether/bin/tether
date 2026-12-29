@@ -6,4 +6,4 @@ command -v uv >/dev/null 2>&1 || {
   exit 1
 }
 root=$(cd "$(dirname "$0")/.." && pwd)
-TETHER_SOURCE="$root" exec uvx --refresh-package tether --from "$root" tether "$@"
+TETHER_SOURCE="$root" exec uvx --from "$root" tether "$@"
