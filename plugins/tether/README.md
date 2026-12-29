@@ -34,6 +34,14 @@ tether=$(ls -t ~/.claude/plugins/cache/agentic-grimoire/tether/*/bin/tether | he
 "$tether" setup          # do it; safe to rerun
 ```
 
+In Codex, add the plugin and take the same command from Codex's plugin folder:
+
+```sh
+codex plugin marketplace add healthier-vitamins/agentic-grimoire
+codex plugin add tether@agentic-grimoire
+tether=$(ls -t ~/.codex/plugins/cache/agentic-grimoire/tether/*/bin/tether | head -1)
+```
+
 A menu asks which setup you want (arrows and Enter; `q` leaves). Every answer is also a flag:
 `--mode`, `--email`, `--hostname`, `--server`, `--pairing`. A `you:` line is a step only you can
 do. At the end setup prints the line that adds tether to Claude Code, except on the home computer
@@ -41,7 +49,11 @@ of two, which prints the line for the server.
 
 After the first run the `tether` command is installed for good (`uv tool install`), and the
 services run it. After a plugin update, run the lines above again to upgrade: a bare
-`tether setup` runs the installed copy and upgrades nothing.
+`tether setup` runs the installed copy and upgrades nothing. The install takes the newest
+versions of the libraries tether needs that day, not the ones in `uv.lock`.
+
+After a Scout update on nexus, run `tether setup` there: nexus reads Scout's search code when it
+starts, so setup restarts it.
 
 ### Two computers
 
@@ -57,8 +69,9 @@ the new line.
 ### The Cloudflare API token
 
 Setup makes the tunnel, the DNS name and the Access application itself. It needs a token once,
-typed hidden or read from `CLOUDFLARE_API_TOKEN`, and never saves it. Create it under
-My Profile > API Tokens with:
+typed hidden or read from `CLOUDFLARE_API_TOKEN`, and never saves it. The hidden prompt is the
+safer way: a variable is also seen by what starts setup, such as `uvx` and the build it runs.
+Create it under My Profile > API Tokens with:
 
 - Account: Cloudflare Tunnel: Edit
 - Account: Access: Apps and Policies: Edit
@@ -67,14 +80,15 @@ My Profile > API Tokens with:
 
 Open Zero Trust once in the dashboard first, so your account has a team name. Setup stops
 rather than take over a DNS name, tunnel, Access application or Access policy it did not make.
-If you later change to `tailscale`, setup prints what is left at Cloudflare for you to delete.
+If you later change to `tailscale` or to another hostname, setup prints what is left at
+Cloudflare for you to delete.
 
 Use a hostname one level under your domain (`hub.example.com`): a deeper one
 (`hub.home.example.com`) needs a Cloudflare Advanced Certificate.
 
 A rerun goes back to Cloudflare only when the hostname, email or port changed, or when
 `CLOUDFLARE_API_TOKEN` is set. It puts right what tether needs to work and stay closed (managed
-OAuth, Claude's callback addresses, its Access policy, its tunnel rule, the 404 rule at the end,
+OAuth, Claude's callback addresses, its Access policy, its tunnel rule for `/mcp`, the 404 rule at the end,
 its DNS record) and keeps your other edits, such as the session length, login methods, extra
 callback addresses, extra tunnel rules and Block policies. Two kinds of edit are undone, because
 they let someone else in:
@@ -123,10 +137,20 @@ The call log keeps every search and who made it, and nothing ever deletes it. De
 Ports: hub 127.0.0.1:8098, nexus 8765, `tailscale serve` 8099. If one is taken, setup says
 which variable moves it.
 
-To remove tether: `systemctl --user disable --now tether-nexus tether-hub tether-cloudflared`,
-delete those unit files and `~/.config/tether`, run `tailscale serve --http=8099 off`,
-`uv tool uninstall tether`, and delete the tunnel, DNS record, Access application and Access
-policy in Cloudflare.
+To remove tether, on each computer:
+
+1. Stop and disable the services that computer has, then delete their unit files. `tailscale`
+   has `tether-nexus tether-hub`; `cloudflare` has those and `tether-cloudflared`; `split-home`
+   has `tether-nexus`; `split-server` has `tether-hub tether-cloudflared`.
+
+       systemctl --user disable --now tether-nexus tether-hub
+       rm ~/.config/systemd/user/tether-{nexus,hub}.service
+
+2. In the `tailscale` setup only, turn off the port setup printed, 8099 unless you moved it:
+   `tailscale serve --http=8099 off`.
+3. Run `uv tool uninstall tether` and delete `~/.config/tether`.
+4. In a Cloudflare setup only, delete the tunnel, DNS record, Access application and Access
+   policy in the dashboard.
 
 ## By hand: the hub in Docker, and devices with service tokens
 
@@ -143,6 +167,10 @@ volume. `tether nexus` reads these environment variables (setup's service loads 
 `~/.config/tether/nexus.env`): `TETHER_NEXUS_BIND` (the Tailscale address), `TETHER_NEXUS_PORT`,
 `TETHER_HUB_ADDRESS`, `TETHER_NEXUS_SECRET` and `TETHER_CAPABILITIES` (`web_search`). Restart
 nexus before deploying a newer hub: the hub gives up on a nexus that sends nothing for 20 s.
+
+The tunnel in front of a hand-run hub needs one rule for each path you use, then
+`http_status:404` last: your hostname with path `^/mcp(/|$)`, and for devices your hostname with
+path `^/agent(/|$)`, both to the hub. Setup writes only the `/mcp` rule.
 
 A device without a browser sign-in uses `https://hub.example.com/agent/mcp` with a Cloudflare
 service token in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers:
