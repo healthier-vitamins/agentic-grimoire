@@ -122,7 +122,8 @@ computer's own tailnet name.
 ## Check it
 
 `tether doctor` checks every link, from the programs to the front door, and names the fix for
-each one that fails. `tether setup --plan` shows what setup would change.
+each one that fails. It leaves out a link that needs a failed one, so each fault shows at its
+cause. `tether setup --plan` shows what setup would change.
 
 ## Where things are
 
@@ -131,8 +132,8 @@ each one that fails. `tether setup --plan` shows what setup would change.
 | `~/.config/tether/` | `nexus.env`, `hub.env`, `devices.toml`, `cloudflared.token` (all mode 600), `setup.json`, the call log in `data/` |
 | `~/.config/systemd/user/tether-*.service` | `nexus`, `hub`, and `cloudflared` services |
 
-The call log keeps every search and who made it, and nothing ever deletes it. Delete
-`data/calls.jsonl` yourself when you want it gone.
+The call log keeps every search and who made it, cancelled ones too, and nothing ever deletes
+it. Delete `data/calls.jsonl` yourself when you want it gone.
 
 Ports: hub 127.0.0.1:8098, nexus 8765, `tailscale serve` 8099. If one is taken, setup says
 which variable moves it.
