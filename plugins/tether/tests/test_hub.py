@@ -1,4 +1,6 @@
+import asyncio
 import json
+import threading
 from dataclasses import replace
 
 import httpx
@@ -199,3 +201,50 @@ def test_the_owner_email_is_matched_whatever_its_case(stack, access):
     )
 
     assert admitted == "owner"
+
+
+async def test_fetching_a_key_does_not_hold_up_other_callers(stack, access, monkeypatch):
+    keys = access.verifier.signing_keys
+    fetch = keys.get_signing_key_from_jwt
+    answered = threading.Event()
+    was_answered_meanwhile = []
+
+    def slow_fetch(token):
+        was_answered_meanwhile.append(answered.wait(2))
+        return fetch(token)
+
+    monkeypatch.setattr(keys, "get_signing_key_from_jwt", slow_fetch)
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        slow = asyncio.create_task(client.post("/mcp", headers=access.owner_headers()))
+        await asyncio.sleep(0.1)
+        assert (await client.post("/mcp")).status_code == 401
+        answered.set()
+        await slow
+
+    assert was_answered_meanwhile == [True]
+
+
+async def test_the_secret_for_nexus_never_goes_through_a_proxy(stack, monkeypatch):
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy"):
+        monkeypatch.setenv(name, f"http://127.0.0.1:{free_port()}")  # nothing listens there
+
+    async def ignore(progress: float, total: float | None, message: str | None) -> None:
+        pass
+
+    reply = await nexus_client.call_nexus(
+        stack.config.nexus_url, stack.config.nexus_secret, "web_search", {"query": "q"}, ignore
+    )
+
+    assert reply == "1. Result for q"
+
+
+async def test_nexus_logs_no_query_text(stack, access, caplog):
+    caplog.set_level("INFO")
+
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        await session.call_tool("web_search", {"query": "kopi near me"})
+
+    logged = [record.getMessage() for record in caplog.records if record.name.startswith("tether")]
+    assert "web_search" in logged and not any("kopi" in message for message in logged)

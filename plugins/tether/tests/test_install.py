@@ -8,9 +8,12 @@ from pathlib import Path
 
 import pytest
 
+from tether.answers import Answers
 from tether.calllog import append_call
-from tether.host import render_unit
+from tether.host import render_unit, require_linux_with_systemd
 from tether.install import Install, SetupError
+from tether.settings import settings_files
+from tether.tailscale import Tailnet
 
 from .machine import SOURCE
 
@@ -48,6 +51,22 @@ def test_the_command_prints_no_traceback_for_a_bad_port(monkeypatch):
 
     assert result.returncode == 1
     assert "FAIL" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_a_message_that_quotes_a_server_cannot_drive_the_terminal():
+    refused = SetupError("answered \x1b]0;x\x07\n  ok    hub", you="read\rthis")
+
+    assert str(refused) == "answered ]0;x ok hub" and refused.you == "read this"
+
+
+def test_on_serve_port_80_the_hub_expects_the_name_without_a_port():
+    tailnet = Tailnet("box.tail1234.ts.net", "owner@example.com", "100.64.0.1", False, True)
+    answers = Answers("tailscale", owner="owner@example.com")
+    install = Install(serve_port=80)
+
+    files = settings_files(install, answers, tailnet, "s" * 32)
+
+    assert "\nTETHER_TAILSCALE_HOST=box.tail1234.ts.net\n" in files[install.env_path("hub")]
 
 
 def test_a_state_file_that_is_not_an_object_is_not_ours(home):
@@ -96,6 +115,22 @@ def test_the_readme_command_runs_the_newest_cached_version(home):
     )
 
     assert result.stdout == "aaa setup\n"
+
+
+@pytest.mark.parametrize(
+    ("platform", "systemctl_exit"), [("darwin", 0), ("linux", 1)], ids=["macos", "no-systemd"]
+)
+def test_setup_runs_only_on_linux_with_systemd_user_services(
+    home, monkeypatch, platform, systemctl_exit
+):
+    systemctl = home / "systemctl"
+    systemctl.write_text(f"#!/bin/sh\nexit {systemctl_exit}\n")
+    systemctl.chmod(0o755)
+    monkeypatch.setenv("PATH", str(home))
+    monkeypatch.setattr(sys, "platform", platform)
+
+    with pytest.raises(SetupError, match="systemd"):
+        require_linux_with_systemd()
 
 
 def test_systemd_substitutes_nothing_into_a_path_that_holds_a_dollar():

@@ -4,7 +4,12 @@ from dataclasses import dataclass, field
 import httpx
 import pytest
 
-from tether.cloudflare import CLAUDE_CALLBACKS, CloudflareAPI, publish
+from tether.cloudflare import (
+    CLAUDE_CALLBACKS,
+    CloudflareAPI,
+    open_publication,
+    prepare_publication,
+)
 
 from .fake_cloudflare import HOSTNAME, SERVER_FIELDS, TOKEN, FakeCloudflare
 
@@ -25,7 +30,11 @@ def test_every_page_is_read_when_total_pages_is_missing(is_paged):
 
 OWNER = "owner@example.com"
 HUB_PORT = 8848
-HUB_RULE = {"hostname": HOSTNAME, "service": f"http://127.0.0.1:{HUB_PORT}"}
+HUB_RULE = {
+    "hostname": HOSTNAME,
+    "path": "^/mcp(/|$)",
+    "service": f"http://127.0.0.1:{HUB_PORT}",
+}
 NOT_FOUND = {"service": "http_status:404"}
 OTHER_RULE = {"hostname": "files.example.com", "service": "http://127.0.0.1:9000"}
 
@@ -39,7 +48,8 @@ class Account:
 
     def run_setup(self, owner: str = OWNER) -> None:
         api = CloudflareAPI(TOKEN, self.cloud.transport)
-        publish(api, "tether", HOSTNAME, owner, HUB_PORT, self.made, lambda _: None)
+        publication = prepare_publication(api, "tether", HOSTNAME, owner, self.made, lambda _: None)
+        open_publication(publication, HUB_PORT)
 
     @property
     def app(self) -> dict:
@@ -84,6 +94,7 @@ def account() -> Account:
 
 OWNER_EDITS = {
     "session length": lambda a: a.app.update(session_duration="720h"),
+    "app name": lambda a: a.app.update(name="My search"),
     "login method": lambda a: a.app.update(allowed_idps=["idp1"], auto_redirect_to_identity=True),
     "another app setting": lambda a: a.app.update(app_launcher_visible=False),
     "added callback": lambda a: a.registration["allowed_uris"].append("https://example.com/cb"),
@@ -194,6 +205,12 @@ BROKEN_INGRESS = {
     "catch-all missing": [OTHER_RULE, HUB_RULE],
     "catch-all not last": [OTHER_RULE, NOT_FOUND, HUB_RULE],
     "catch-all open": [OTHER_RULE, HUB_RULE, {"service": "http://127.0.0.1:9000"}],
+    "a * rule before ours": [
+        {"hostname": "*", "service": "http://127.0.0.1:9000"},
+        OTHER_RULE,
+        HUB_RULE,
+        NOT_FOUND,
+    ],
 }
 
 
@@ -208,15 +225,24 @@ def test_a_rerun_repairs_the_tunnel_rules_and_keeps_the_rest(account, ingress):
     assert account.cloud.tunnel_config["originRequest"] == {"noTLSVerify": True}
 
 
-@pytest.mark.parametrize("wildcard", ["*.example.com", "*"])
-def test_a_rerun_moves_our_rule_ahead_of_a_wildcard_that_takes_its_traffic(account, wildcard):
-    catching = {"hostname": wildcard, "service": "http://127.0.0.1:9000"}
+def test_a_rerun_moves_our_rule_ahead_of_a_wildcard_that_takes_its_traffic(account):
+    catching = {"hostname": "*.example.com", "service": "http://127.0.0.1:9000"}
     ours = HUB_RULE | {"originRequest": {"connectTimeout": 60}}
     account.cloud.tunnel_config = {"ingress": [catching, ours, NOT_FOUND]}
 
     account.run_setup()
 
     assert account.cloud.ingress == [ours, catching, NOT_FOUND]
+
+
+def test_the_owners_rules_for_our_hostname_stay_off_our_path(account):
+    everything = {"hostname": HOSTNAME, "service": "http://127.0.0.1:9000"}
+    notes = {"hostname": HOSTNAME, "path": "^/agent(/|$)", "service": "http://127.0.0.1:9001"}
+    account.cloud.tunnel_config = {"ingress": [notes, everything, NOT_FOUND]}
+
+    account.run_setup()
+
+    assert account.cloud.ingress == [notes, HUB_RULE, everything, NOT_FOUND]
 
 
 def test_a_rerun_points_the_dns_record_back_at_our_tunnel(account):

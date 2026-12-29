@@ -56,6 +56,13 @@ async def test_owner_searches(hub_url):
     assert text_of(result) == "1. Result for kopi"
 
 
+async def test_the_login_is_matched_whatever_its_case(hub_url):
+    headers = OWN_HEADERS | {"Tailscale-User-Login": OWNER.upper()}
+
+    async with mcp_session(f"{hub_url}/mcp", headers) as session:
+        assert [tool.name for tool in (await session.list_tools()).tools] == ["web_search"]
+
+
 @pytest.mark.parametrize(
     "headers",
     [

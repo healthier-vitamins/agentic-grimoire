@@ -67,7 +67,10 @@ def systemctl(arguments: list[str]) -> int:
     unit = arguments[-1]
     unit_path = Path(os.environ["HOME"]) / ".config/systemd/user" / unit
     pids = read("units.json", {})
-    if verb == "show":
+    if "--property=MainPID" in arguments:
+        pid = pids.get(unit, 0)
+        print(pid if pid and is_alive(pid) else 0)
+    elif verb == "show":
         elsewhere = read("elsewhere.json", {})
         print(elsewhere.get(unit) or (str(unit_path) if unit_path.is_file() else ""))
     elif verb == "is-active":

@@ -1,12 +1,19 @@
 """`tether setup` and `doctor` on a made-up computer: real servers, fake system programs."""
 
+import contextlib
+import http.server
 import json
+import os
 import re
 import socket
+import threading
+from pathlib import Path
 
+import httpx
 import pytest
 
 from tether import answers, probes, setup_flow
+from tether.host import is_active, is_holding
 from tether.install import SetupError
 
 from .conftest import free_port
@@ -60,6 +67,27 @@ def test_tailscale_setup_serves_a_client_and_a_rerun_changes_nothing(machine, ca
     assert machine.files() == files
     assert machine.changes() == changes
     assert machine.doctor() == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("is_on_path", [False, True])
+def test_setup_says_when_the_tether_command_is_not_on_path(
+    machine, monkeypatch, capsys, is_on_path
+):
+    tool_bin = machine.state / "toolbin"
+    activate = machine.activate
+
+    def activate_with_tool_bin():
+        activate()
+        if is_on_path:
+            monkeypatch.setenv("PATH", f"{os.environ['PATH']}{os.pathsep}{tool_bin}/")
+
+    monkeypatch.setattr(machine, "activate", activate_with_tool_bin)
+
+    assert machine.setup(*TAILSCALE, "--plan") == 0, capsys.readouterr().out
+
+    output = capsys.readouterr().out
+    assert (f"todo  PATH: {tool_bin}" in output) is not is_on_path
+    assert ("uv tool update-shell" in output) is not is_on_path
 
 
 @pytest.mark.parametrize(
@@ -123,7 +151,11 @@ def test_cloudflare_setup_calls_the_api_as_documented(machine, cloud, capsys):
         },
     }
     assert cloud.ingress == [
-        {"hostname": HOSTNAME, "service": f"http://127.0.0.1:{machine.ports['HUB']}"},
+        {
+            "hostname": HOSTNAME,
+            "path": "^/mcp(/|$)",
+            "service": f"http://127.0.0.1:{machine.ports['HUB']}",
+        },
         {"service": "http_status:404"},
     ]
     record = cloud.records[0]
@@ -136,7 +168,9 @@ def test_cloudflare_setup_calls_the_api_as_documented(machine, cloud, capsys):
     token_path = machine.config / "cloudflared.token"
     assert token_path.read_text() == TUNNEL_TOKEN + "\n"
     assert token_path.stat().st_mode & 0o777 == 0o600
-    cloudflared = json.loads((machine.state / "cloudflared.json").read_text())
+    started = machine.state / "cloudflared.json"  # the fake writes it once it is up
+    assert probes.wait_until(lambda: started.is_file() and started.read_text().endswith("]"), 10)
+    cloudflared = json.loads(started.read_text())
     assert cloudflared[-2:] == ["--token-file", str(token_path)]
     everything_written = b"".join(
         path.read_bytes() for path in machine.root.rglob("*") if path.is_file()
@@ -187,19 +221,13 @@ def test_a_cloudflare_failure_half_way_is_finished_by_a_rerun(
     assert machine.setup(*CLOUDFLARE, transport=cloud.transport) == 1
     stopped = capsys.readouterr().out
     assert "something broke" in stopped and TOKEN not in stopped
-    assert machine.changes() == [f"uv tool install --reinstall {_source()}"]
+    assert not is_active("tether-cloudflared.service")  # the public name leads nowhere yet
 
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
     assert machine.setup(*CLOUDFLARE, transport=cloud.transport) == 0, capsys.readouterr().out
 
     made = [cloud.tunnels, cloud.policies, cloud.apps, cloud.records]
     assert [len(items) for items in made] == [1, 1, 1, 1]
-
-
-def _source() -> str:
-    from .machine import SOURCE
-
-    return str(SOURCE)
 
 
 @pytest.mark.parametrize(
@@ -262,9 +290,35 @@ def test_two_computers_pair(machines, cloud, monkeypatch, capsys):
     assert "hub cannot use nexus" in capsys.readouterr().out
 
 
+def test_after_a_new_pairing_line_the_leaked_one_is_refused(machines, cloud, monkeypatch, capsys):
+    home = machines("home", "127.0.0.2")
+    server = machines("server")
+    (home.state / "peers.json").write_text('{"myserver": "127.0.0.1"}')
+    leaked = _ok(home, capsys, "--mode", "split-home", "--server", "myserver").splitlines()[-1]
+    server_flags = ("--mode", "split-server", "--hostname", HOSTNAME, "--email")
+    server_flags += ("owner@example.com", "--pairing", leaked)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)  # the home's setup removed it
+    assert server.setup(*server_flags, transport=cloud.transport) == 0, capsys.readouterr().out
+    capsys.readouterr()
+
+    (home.config / "nexus.env").unlink()  # the steps the README gives
+    fresh = _ok(home, capsys).splitlines()[-1]
+    (server.config / "hub.env").unlink()
+    code = server.setup("--pairing", fresh, transport=cloud.transport)
+    assert code == 0, capsys.readouterr().out
+
+    url = f"http://127.0.0.2:{home.ports['NEXUS']}/mcp"
+    old_secret, new_secret = (line.rsplit(":", 1)[1] for line in (leaked, fresh))
+    assert old_secret != new_secret
+    assert "web_search" in probes.list_tools(url, new_secret)
+    old_header = {"Authorization": f"Bearer {old_secret}"}
+    assert httpx.get(url, headers=old_header, trust_env=False).status_code == 401
+    assert old_secret not in (server.config / "hub.env").read_text()
+
+
 def test_doctor_names_the_fix_for_each_fault(machine, capsys):
     assert machine.doctor() == 1
-    assert "run `tether setup`" in capsys.readouterr().out
+    assert "run `bin/tether setup`" in capsys.readouterr().out
     assert machine.setup(*TAILSCALE) == 0, capsys.readouterr().out
     capsys.readouterr()
     hub_env = machine.config / "hub.env"
@@ -293,9 +347,9 @@ def test_doctor_names_the_fix_for_each_fault(machine, capsys):
     machine.set_tailnet(tagged)
     expect("FAIL  Tailscale", "tagged")
     machine.set_tailnet(tailnet_status("127.0.0.1", dns_name="renamed"))
-    expect("FAIL  front door", "run `tether setup` again")
+    expect("FAIL  front door", "run setup again")
     machine.set_tailnet(tailnet_status("127.0.0.1", login="other@example.com"))
-    expect("FAIL  front door", "tether setup --email")
+    expect("FAIL  front door", "run setup again with `--email`")
     machine.set_tailnet(tailnet_status("127.0.0.1"))
 
     hub_env.chmod(0o644)
@@ -307,7 +361,7 @@ def test_doctor_names_the_fix_for_each_fault(machine, capsys):
     hub_env.write_text(good_env)
 
     serve.write_text("{}")
-    expect("FAIL  tailscale serve", "run `tether setup` again")
+    expect("FAIL  tailscale serve", "run setup again")
     serve.write_text(good_serve)
 
     machine.activate()
@@ -407,7 +461,8 @@ def test_a_busy_port_stops_setup_before_it_changes_anything(machine, capsys):
 
         assert machine.setup(*TAILSCALE) == 1
 
-    assert "TETHER_SETUP_HUB_PORT" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "TETHER_SETUP_HUB_PORT" in output and "run the same command again" in output
     assert machine.files() == files and machine.changes() == []
 
 
@@ -529,7 +584,7 @@ def test_a_rerun_after_a_rename_repairs_the_serve_entry(machine, capsys):
     _ok(machine, capsys, *TAILSCALE)
     machine.set_tailnet(tailnet_status("127.0.0.1", dns_name="127.0.0.1"))
     assert machine.doctor() == 1
-    assert "run `tether setup` again" in capsys.readouterr().out
+    assert "run setup again" in capsys.readouterr().out
 
     _ok(machine, capsys)
 
@@ -672,10 +727,11 @@ def test_leaving_cloudflare_says_what_is_left_there(machine, cloud, monkeypatch,
     [
         {"tunnels": [{"id": "theirs", "name": f"tether {HOSTNAME}"}]},
         {"policies": [{"id": "theirs", "name": f"tether {HOSTNAME} owner", "include": []}]},
+        {"apps": [{"id": "theirs", "name": f"tether {HOSTNAME}", "domain": f"{HOSTNAME}/mcp"}]},
     ],
-    ids=["tunnel", "policy"],
+    ids=["tunnel", "policy", "application"],
 )
-def test_a_tunnel_or_policy_setup_did_not_record_is_left_alone(machine, cloud, capsys, existing):
+def test_what_setup_did_not_record_making_is_left_alone(machine, cloud, capsys, existing):
     for name, items in existing.items():
         setattr(cloud, name, [dict(item) for item in items])
 
@@ -686,7 +742,9 @@ def test_a_tunnel_or_policy_setup_did_not_record_is_left_alone(machine, cloud, c
     assert cloud.writes() == []
 
 
-@pytest.mark.parametrize("lost_call", ["POST .*/cfd_tunnel", "POST .*/access/policies"])
+@pytest.mark.parametrize(
+    "lost_call", ["POST .*/cfd_tunnel", "POST .*/access/policies", "POST .*/access/apps"]
+)
 def test_a_create_whose_answer_was_lost_is_finished_by_a_rerun(
     machine, cloud, monkeypatch, capsys, lost_call
 ):
@@ -716,3 +774,262 @@ def test_the_config_folder_is_closed_even_when_it_was_there(machine, capsys):
     _ok(machine, capsys, *TAILSCALE)
 
     assert machine.config.stat().st_mode & 0o777 == 0o700
+
+
+def _rule_port(cloud: FakeCloudflare) -> int:
+    """The port the public hostname's tunnel rule leads to."""
+    rule = next(rule for rule in cloud.ingress if rule.get("hostname") == HOSTNAME)
+    return int(rule["service"].rsplit(":", 1)[1])
+
+
+def _public_name_and_hub(cloud: FakeCloudflare, ports: tuple[int, int]) -> tuple[int, bool, int]:
+    """(port the tunnel rule leads to, whether cloudflared runs, port the hub holds).
+
+    While cloudflared runs the two ports must be equal, or the public name leads to whatever
+    else listens there.
+    """
+
+    def held() -> list[int]:
+        return [port for port in ports if is_holding("tether-hub.service", "127.0.0.1", port)]
+
+    probes.wait_until(lambda: bool(held()), 10)  # a run stopped right after a restart
+    return _rule_port(cloud), is_active("tether-cloudflared.service"), held()[0]
+
+
+def _moving_the_hub_port(
+    machine: Machine, cloud: FakeCloudflare, monkeypatch, capsys
+) -> tuple[int, int]:
+    """A finished Cloudflare setup whose next run has another hub port: (old port, new)."""
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    old = machine.ports["HUB"]
+    machine.ports["HUB"] = free_port()
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+    return old, machine.ports["HUB"]
+
+
+def _stop_after(patch, name: str, is_the_step) -> None:
+    """Ctrl-C right after the one call of setup_flow.<name> that `is_the_step` picks."""
+    function = getattr(setup_flow, name)
+
+    def run(*arguments):
+        function(*arguments)
+        if is_the_step(*arguments):
+            raise KeyboardInterrupt
+
+    patch.setattr(setup_flow, name, run)
+
+
+def _fail(call: str):
+    return lambda patch, cloud: setattr(cloud, "fail_once", call)
+
+
+def _lose(call: str):
+    return lambda patch, cloud: setattr(cloud, "lose_once", call)
+
+
+def _stop(name: str, argument_name: str):
+    """Stops after the call whose first argument, a unit or a file, has this name."""
+    is_the_step = lambda first, *others: Path(first).name == argument_name  # noqa: E731
+    return lambda patch, cloud: _stop_after(patch, name, is_the_step)
+
+
+OLD, NEW = "old", "new"
+STOPS = {
+    # where the run stops: (how, tunnel rule's port, is cloudflared up, hub's port)
+    "reading DNS": (_fail("GET .*/dns_records"), OLD, True, OLD),
+    "reading the tunnel token": (_fail("GET .*/token"), OLD, True, OLD),
+    "cloudflared removed": (_stop("remove_unit", "tether-cloudflared.service"), OLD, False, OLD),
+    "hub settings written": (_stop("write_private_file", "hub.env"), OLD, False, OLD),
+    "hub restarted": (_stop("enable_and_restart", "tether-hub.service"), OLD, False, NEW),
+    "reading tunnel rules": (_fail("GET .*/configurations"), OLD, False, NEW),
+    "writing tunnel rules": (_fail("PUT .*/configurations"), OLD, False, NEW),
+    "tunnel rules answer lost": (_lose("PUT .*/configurations"), NEW, False, NEW),
+    "token file written": (_stop("write_private_file", "cloudflared.token"), NEW, False, NEW),
+    "cloudflared restarted": (
+        _stop("enable_and_restart", "tether-cloudflared.service"),
+        NEW,
+        True,
+        NEW,
+    ),
+}
+
+
+@pytest.mark.parametrize("stop, rule, is_up, hub", STOPS.values(), ids=STOPS.keys())
+def test_a_stopped_port_change_never_leads_the_public_name_to_a_port_the_hub_lost(
+    machine, cloud, monkeypatch, capsys, stop, rule, is_up, hub
+):
+    ports = _moving_the_hub_port(machine, cloud, monkeypatch, capsys)
+    port = dict(zip((OLD, NEW), ports, strict=True))
+
+    with monkeypatch.context() as patch:
+        stop(patch, cloud)
+        assert machine.setup(transport=cloud.transport) != 0
+
+    assert _public_name_and_hub(cloud, ports) == (port[rule], is_up, port[hub])
+
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)  # setup removes it from the environment
+    _ok(machine, capsys, transport=cloud.transport)
+
+    assert _public_name_and_hub(cloud, ports) == (port[NEW], True, port[NEW])
+    made = [cloud.tunnels, cloud.policies, cloud.apps, cloud.records]
+    assert [len(items) for items in made] == [1, 1, 1, 1]
+
+
+def test_a_rerun_without_a_token_does_not_open_a_half_published_tunnel(
+    machine, cloud, monkeypatch, capsys
+):
+    old, _ = _moving_the_hub_port(machine, cloud, monkeypatch, capsys)
+    cloud.lose_once = "PUT .*/configurations"
+    assert machine.setup(transport=cloud.transport) == 1
+    machine.ports["HUB"] = old  # back to what the last finished run had
+
+    def no_answer(*arguments, **options):
+        raise SetupError("no answer")
+
+    monkeypatch.setattr(setup_flow, "ask", no_answer)
+
+    assert machine.setup(transport=cloud.transport) == 1
+
+    assert not is_active("tether-cloudflared.service")
+
+
+def test_a_port_taken_after_the_check_is_not_published(machine, cloud, monkeypatch, capsys):
+    old, new = _moving_the_hub_port(machine, cloud, monkeypatch, capsys)
+    monkeypatch.setattr(setup_flow, "_is_port_free", lambda address, port: True)
+    monkeypatch.setattr(setup_flow, "HEALTH_WAIT_SECONDS", 1)
+
+    with _another_program(new):
+        assert machine.setup(transport=cloud.transport) == 1
+
+    assert "does not hold port" in capsys.readouterr().out
+    assert _rule_port(cloud) == old
+    assert not is_active("tether-cloudflared.service")
+
+
+@contextlib.contextmanager
+def _another_program(port: int):
+    """Holds `port` and refuses every request, as a signed-out hub would."""
+
+    class Refusing(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(401)
+            self.end_headers()
+
+        def log_message(self, format: str, *arguments) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Refusing)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield port
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize(
+    "server, flags",
+    [("HUB", TAILSCALE), ("NEXUS", TAILSCALE), ("HUB", CLOUDFLARE), ("NEXUS", CLOUDFLARE)],
+    ids=["hub", "nexus", "published hub", "published nexus"],
+)
+@pytest.mark.parametrize("plan", [(), ("--plan",)], ids=["run", "plan"])
+def test_moving_a_running_service_onto_a_busy_port_stops_before_any_change(
+    machine, cloud, monkeypatch, capsys, server, flags, plan
+):
+    _ok(machine, capsys, *flags, transport=cloud.transport)
+    files, changes, writes = machine.files(), machine.changes(), cloud.writes()
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+
+    with _another_program(free_port()) as port:
+        machine.ports[server] = port
+        assert machine.setup(*plan, transport=cloud.transport) == 1
+
+    assert f"port {machine.ports[server]} on 127.0.0.1 is already in use" in capsys.readouterr().out
+    assert machine.files() == files
+    assert machine.changes() == changes
+    assert cloud.writes() == writes
+
+
+def test_leaving_tailscale_finishes_when_tailscale_is_signed_out(
+    machine, cloud, monkeypatch, capsys
+):
+    _ok(machine, capsys, *TAILSCALE)
+    machine.set_tailnet({"BackendState": "NeedsLogin"})
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+
+    output = _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+
+    assert f"`tailscale serve --http={machine.ports['SERVE']} off`" in output
+    assert _state(machine)["served_port"] == machine.ports["SERVE"]
+
+    machine.set_tailnet(tailnet_status("127.0.0.1"))
+    _ok(machine, capsys, transport=cloud.transport)
+
+    assert _serve_config(machine) == {"TCP": {}, "Web": {}}
+
+
+@pytest.mark.parametrize("scout_file", ["tools/web_facts.py", "gate/web_gate.py"])
+def test_a_scout_update_restarts_nexus(machine, capsys, scout_file):
+    _ok(machine, capsys, *TAILSCALE)
+    path = machine.web_facts.parents[1] / scout_file
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a") as code:
+        code.write("# a newer scout\n")
+
+    assert machine.doctor() == 1
+    assert "started before the scout or tether code" in capsys.readouterr().out
+    before = len(machine.changes())
+    _ok(machine, capsys)
+
+    restarted = [line for line in machine.changes()[before:] if " restart " in line]
+    assert restarted == ["systemctl --user restart tether-nexus.service"]
+    assert machine.doctor() == 0, capsys.readouterr().out
+
+
+def test_doctor_names_a_broken_device_list_and_its_line(machine, capsys):
+    _ok(machine, capsys, *TAILSCALE)
+    devices = machine.config / "devices.toml"
+    devices.write_text('[phone\nservice_token = "phone.access"\n')
+
+    assert machine.doctor() == 1
+
+    output = capsys.readouterr().out
+    assert f"{devices} cannot be read" in output and "line 1" in output
+
+
+def test_a_new_hostname_says_what_is_left_under_the_old_one(machine, cloud, monkeypatch, capsys):
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
+
+    output = _ok(machine, capsys, "--hostname", "new.example.com", transport=cloud.transport)
+
+    assert f"tunnel 'tether {HOSTNAME}'" in output
+    assert f"if no other computer now serves {HOSTNAME}" in output
+    assert "still there" not in _ok(machine, capsys, transport=cloud.transport)  # said once
+
+
+def test_letter_case_in_the_tailscale_login_does_not_matter(machine, capsys):
+    _ok(machine, capsys, *TAILSCALE, "--email", "Owner@Example.com")
+
+    assert machine.doctor() == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flags", [(), ("--plan",)], ids=["run", "plan"])
+def test_another_persons_login_is_refused_before_anything_is_installed(machine, capsys, flags):
+    files = machine.files()
+
+    assert machine.setup(*TAILSCALE, "--email", "other@example.com", *flags) == 1
+
+    assert "--email owner@example.com" in capsys.readouterr().out
+    assert machine.files() == files and machine.changes() == []
+
+
+def test_unused_services_go_before_the_others_restart(machine, cloud, monkeypatch, capsys):
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    before = len(machine.changes())
+
+    _ok(machine, capsys, *TAILSCALE, transport=cloud.transport)
+
+    changes = machine.changes()[before:]
+    removed = changes.index("systemctl --user disable --now tether-cloudflared.service")
+    assert removed < changes.index("systemctl --user restart tether-hub.service")

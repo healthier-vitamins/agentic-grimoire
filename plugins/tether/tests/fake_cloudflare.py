@@ -45,7 +45,7 @@ class FakeCloudflare:
         return [(method, path) for method, path, _, _ in self.requests if method != "GET"]
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        if request.url.host == HOSTNAME:
+        if request.url.host.endswith(".example.com"):  # a hostname setup published
             return self.door(request)
         path = request.url.path.removeprefix("/client/v4")
         params = dict(request.url.params)
