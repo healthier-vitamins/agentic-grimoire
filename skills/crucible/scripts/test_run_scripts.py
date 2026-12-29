@@ -106,8 +106,8 @@ def test_each_missing_item_is_named(run_folder, path, old, new, expected):
     ([BET_A.replace("cheap check: 20 saved cases; ", ""), *LOG[1:]], "'cheap check:'"),
     ([BET_A.replace("drop if: below the baseline", "drop if:"), *LOG[1:]], "'drop if:' with text after it"),
     ([BET_A.replace("; closest dropped: none", ""), *LOG[1:]], "'closest dropped:'"),
-    ([BET_A, BET_B, KEPT_A.replace(", at size 16,000", ""), DROPPED_B, WHOLE], "'at size 16000'"),
-    ([BET_A, BET_B, KEPT_A.replace("size 16,000", "size 112"), DROPPED_B, WHOLE], "'at size 16000'"),
+    ([BET_A, BET_B, KEPT_A.replace(", at size 16,000", ""), DROPPED_B, WHOLE], "'at size 16,000 partners'"),
+    ([BET_A, BET_B, KEPT_A.replace("size 16,000", "size 112"), DROPPED_B, WHOLE], "'at size 16,000 partners'"),
     ([BET_A, BET_B, KEPT_A.replace("9 of 10, baseline 5", "better"), DROPPED_B, WHOLE], "candidate 'a' has no score"),
     ([BET_A, BET_B, KEPT_A.replace("runs/a", "x" * 5000), DROPPED_B, WHOLE], "a file or folder of the run folder"),
     ([BET_A, BET_B, KEPT_A.replace("runs/a", "runs/gone"), DROPPED_B, WHOLE], "a file or folder of the run folder"),
@@ -120,6 +120,7 @@ def test_each_missing_item_is_named(run_folder, path, old, new, expected):
     ([*LOG[:4], WHOLE.replace("9 of 10", "better")], "no score of the whole product"),
     ([*LOG[:4], WHOLE.replace("gain", "done")], "no score of the whole product"),
     ([*LOG, row(1, "blocked c: a login", result="waiting")], "'meanwhile:'"),
+    ([BET_B, *LOG[2:]], "candidate 'a' has a verdict and no bet"),
 ])
 def test_each_faulty_row_is_named_with_the_row_to_write(run_folder, rows, expected):
     write_log(run_folder, rows)
@@ -133,7 +134,10 @@ def test_each_faulty_row_is_named_with_the_row_to_write(run_folder, rows, expect
     [*LOG, row(1, "blocked c: a login", result="meanwhile: the offline tests")],
     [BET_A.replace("drop if:", "drops:"), *LOG[1:], BET_A],
     [*LOG, row(16, "plan for later: kept short")],
-], ids=["hold", "unchanged product", "blocked", "a corrected bet", "a plan for a later round"])
+    [BET_A, BET_B, KEPT_A.replace("a: x", "a, x"), KEPT_A, DROPPED_B, WHOLE],
+    [BET_A, BET_B, KEPT_A.replace("at size 16,000", ""), DROPPED_B, WHOLE, KEPT_A],
+], ids=["hold", "unchanged product", "blocked", "a corrected bet", "a plan for a later round",
+        "an unreadable row logged again", "a verdict corrected after the whole was scored"])
 def test_each_correct_row_passes(run_folder, rows):
     write_log(run_folder, rows)
     write(run_folder, "RUN.md", NOTES.replace("Log rows: 5", f"Log rows: {len(rows)}"))  # the round stays 1
@@ -150,9 +154,32 @@ def test_the_skill_gives_every_line_and_row_the_check_wants():
         assert f"| {verb} <" in printed
 
 
-def test_a_run_without_real_data_needs_no_size(run_folder):
-    write_log(run_folder, [line.replace(", at size 16,000", "") for line in LOG], NOTES.replace("16,000 partners", "none"))
+@pytest.mark.parametrize("real_size", ["none", "none (3 made-up cases)"])
+def test_a_run_without_real_data_needs_no_size(run_folder, real_size):
+    write_log(run_folder, [line.replace(", at size 16,000", "") for line in LOG], NOTES.replace("16,000 partners", real_size))
     assert problems_of(run_folder) == ""
+
+
+@pytest.mark.parametrize("real_size, size_in_row", [
+    ("about 16,000 partners", "about 16,000 partners"),
+    ("2 tables, 16,000 rows", "16,000 rows"),
+])
+def test_the_real_size_may_be_written_as_in_the_notes(run_folder, real_size, size_in_row):
+    write_log(run_folder, [line.replace("size 16,000", f"size {size_in_row}") for line in LOG], NOTES.replace("16,000 partners", real_size))
+    assert problems_of(run_folder) == ""
+
+
+def test_a_settled_hold_is_no_new_candidate(run_folder):
+    settled = [*full_round(1, verdict="hold"), row(2, "kept a: x"), bet(2, "ranking/c"), row(2, "dropped c: x")]
+    write_log(run_folder, [*settled, row(2, "whole v2: gain")])
+    assert "1 candidates in round 2, need at least 2" in problems_of(run_folder)
+    write_log(run_folder, [*settled, bet(2, "ranking/d"), row(2, "dropped d: x"), row(2, "whole v2: gain")])
+    assert problems_of(run_folder) == ""
+
+
+def test_a_verdict_changed_after_the_whole_was_scored_needs_a_new_score(run_folder):
+    write_log(run_folder, [BET_A, BET_B, KEPT_A.replace("kept", "hold"), DROPPED_B, WHOLE, KEPT_A])
+    assert "no score of the whole product" in problems_of(run_folder)
 
 
 def test_an_unfinished_earlier_round_is_not_hidden(run_folder):

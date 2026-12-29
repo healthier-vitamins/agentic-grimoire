@@ -31,7 +31,7 @@ import run_link
 MIN_CANDIDATES = 2
 MAX_EMPTY_ROUNDS = 3  # rounds in a row on one part with nothing kept, before the user is asked
 VERDICTS = ("kept", "dropped", "hold")
-AT_SIZE = re.compile(r"at size (\d[\d.,]*)", re.I)
+AT_SIZE = re.compile(r"at size [^\d|;]*(\d[\d.,]*)", re.I)
 
 # The cells after the time: phase | decision | why | evidence | result.
 ROW_FORMS = {
@@ -42,7 +42,7 @@ ROW_FORMS = {
     "hold": "hold <name>: <change> | <why>; settled by: <test> | runs/<folder> | <score and the baseline's>",
     "whole": "whole <version>: <gain or no gain> | <why> | runs/<folder> | <score of the whole product>",
     "premise": "premise <name>: <the assumption the candidates share> | <why> | runs/<folder> | <what the direct test measured>",
-    "continue": "continue <part>: <the user's answer> | <why> | <question number> | <what goes on>",
+    "continue": "continue <part>: <the user's yes> | <why> | <question number> | <what goes on>",
     "blocked": "blocked <name>: <what it waits for> | <why> | <evidence> | meanwhile: <the work that goes on>",
 }
 # Words a row must hold, in any cell, with text after them.
@@ -114,6 +114,9 @@ def read_log(log_text):
 def without_superseded(records):
     """Keep the newest of the rows that say the same thing, since a wrong row is corrected by a new one.
 
+    A verdict logged again unchanged keeps its place, since the product did not change. An unreadable
+    row goes once a later row of its kind and round can be read.
+
     >>> log = "t\\tround 1\\tkept a: x\\tw\\te\\t9\\nt\\tround 1\\tdropped a: x\\tw\\te\\t4"
     >>> [(row["verb"], row["result"]) for row in without_superseded(read_log(log))]
     [('dropped', '4')]
@@ -123,36 +126,41 @@ def without_superseded(records):
         kind = "verdict" if record["verb"] in VERDICTS else record["verb"]
         if kind == "unreadable":
             kind = record["line"]
-        newest[(record["round"], kind, record["name"])] = record
-    return sorted(newest.values(), key=lambda record: record["line"])
+        for key, older in list(newest.items()):
+            if older["verb"] == "unreadable" and (older["round"], older["name"]) == (record["round"], record["verb"]):
+                del newest[key]
+        key = (record["round"], kind, record["name"])
+        is_same_verdict = kind == "verdict" and key in newest and newest[key]["verb"] == record["verb"]
+        if not is_same_verdict:
+            newest.pop(key, None)  # so that the new row goes to the end
+        newest[key] = record
+    return list(newest.values())
 
 
 def match_verdicts(records):
     """Return the bets without a verdict and the verdicts, both by the round of the bet and its name.
 
-    A verdict belongs to the bet of its own round. Without one, it closes the oldest open bet of that name.
+    A verdict belongs to the bet of its own round. Without one, it closes the oldest open bet of that name,
+    or changes the verdict of the newest one, as when a hold is settled.
 
     >>> log = "t\\tround 1\\tbet a: x\\tw\\te\\tr\\nt\\tround 2\\tbet a: y\\tw\\te\\tr\\nt\\tround 2\\tkept a: y\\tw\\te\\t9"
     >>> open_bets, verdicts = match_verdicts(read_log(log))
     >>> list(open_bets), list(verdicts)
     ([(1, 'a')], [(2, 'a')])
     """
-    open_bets = {}
-    for record in records:
-        if record["verb"] == "bet":
-            open_bets[(record["round"], record["name"])] = record
+    bets = {(record["round"], record["name"]): record for record in records if record["verb"] == "bet"}
     verdicts = {}
     for record in records:
         if record["verb"] not in VERDICTS:
             continue
         bet = (record["round"], record["name"])
-        if bet not in open_bets:
-            for round_number, name in sorted(open_bets):
-                if name == record["name"] and round_number < record["round"]:
-                    bet = (round_number, name)
-                    break
-        open_bets.pop(bet, None)
+        if bet not in bets:
+            same_name = sorted(key for key in bets if key[1] == record["name"] and key[0] < record["round"])
+            still_open = [key for key in same_name if key not in verdicts]
+            if same_name:
+                bet = still_open[0] if still_open else same_name[-1]
         verdicts[bet] = record
+    open_bets = {key: record for key, record in bets.items() if key not in verdicts}
     return open_bets, verdicts
 
 
@@ -166,25 +174,25 @@ def candidate_problems(records, round_number):
                          f"log {row_to_write('kept', bet_round, name)}, or dropped or hold")
         if bet_round == round_number:
             candidates += 1
-    judged = [record for (bet_round, _), record in verdicts.items() if bet_round == round_number]
-    candidates += len(judged)
+    candidates += sum(bet_round == round_number for bet_round, _ in verdicts)
     if candidates < MIN_CANDIDATES:
         found.append(f"{candidates} candidates in round {round_number}, need at least {MIN_CANDIDATES}: "
                      f"build another from {row_to_write('bet', round_number)}")
-    for record in judged:
+    for record in records:
+        if record["verb"] not in VERDICTS or record["round"] != round_number:
+            continue
         if not re.search(r"\d", re.sub(AT_SIZE, "", record["result"])):
             found.append(f"candidate '{record['name']}' has no score in its result cell: "
                          f"log it again as {row_to_write(record['verb'], record['round'], record['name'])}")
     return found
 
 
-def first_number(text):
+def numbers_in(text):
     """
-    >>> first_number("about 16,000 partners"), first_number("none")
-    ('16000', None)
+    >>> numbers_in("2 tables, 16,000 rows"), numbers_in("none")
+    (['2', '16000'], [])
     """
-    number = re.search(r"\d[\d.,]*", text)
-    return number.group().rstrip(".,").replace(",", "") if number else None
+    return [number.rstrip(".,").replace(",", "") for number in re.findall(r"\d[\d.,]*", text)]
 
 
 def names_a_file_of_the_run(evidence, run_folder):
@@ -200,14 +208,18 @@ def names_a_file_of_the_run(evidence, run_folder):
 
 def row_problems(records, round_number, real_size, run_folder):
     found = []
+    real_sizes = [] if real_size.lower().startswith("none") else numbers_in(real_size)
+    names_with_a_bet = {record["name"] for record in records if record["verb"] == "bet"}
     for record in records:
         if record["round"] != round_number:
             continue
         verb = record["verb"]
         if verb == "unreadable":
-            found.append(f"line {record['line']} of the log cannot be read: correct it to six cells with tabs between them, "
+            found.append(f"line {record['line']} of the log cannot be read: log it again as six cells with tabs between them, "
                          f"the time and then {row_to_write(record['name'], round_number)}")
             continue
+        if verb in VERDICTS and record["name"] not in names_with_a_bet:
+            found.append(f"candidate '{record['name']}' has a verdict and no bet: log {row_to_write('bet', round_number)}")
         missing = []
         if verb == "bet" and not record["part"]:
             missing.append("the part it works on, '<part>/<name>'")
@@ -215,9 +227,8 @@ def row_problems(records, round_number, real_size, run_folder):
             if not re.search(re.escape(words) + r" *[^\s|;,.]", record["cells"], re.I):
                 missing.append(f"'{words}' with text after it")
         size = AT_SIZE.search(record["cells"])
-        size_needed = first_number(real_size)
-        if verb == "kept" and size_needed and not (size and first_number(size.group(1)) == size_needed):
-            missing.append(f"'at size {size_needed}', the real size")
+        if verb == "kept" and real_sizes and not (size and numbers_in(size.group(1))[0] in real_sizes):
+            missing.append(f"'at size {real_size}'")
         if verb in VERDICTS and not names_a_file_of_the_run(record["evidence"], run_folder):
             missing.append("a file or folder of the run folder in its evidence cell, not the log")
         if missing:
@@ -466,7 +477,7 @@ def round_problems(run_folder):
 
 
 def print_rows():
-    print("The cells after the time, with a tab in place of each ' | ':")
+    print("The cells after the time, with a tab in place of each ' | '. No two parts share a candidate name:")
     for verb in ROW_FORMS:
         print(row_to_write(verb, "<N>").strip("'"))
 
