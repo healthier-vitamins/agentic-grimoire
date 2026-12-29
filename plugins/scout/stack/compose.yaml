@@ -49,8 +49,6 @@ services:
       # or a LAN or Tailscale address (set SCOUT_NEKO_BIND_IP to the same) to watch from elsewhere.
       NEKO_WEBRTC_NAT1TO1: ${SCOUT_NEKO_IP:-127.0.0.1}
     volumes:
-      - ./neko/google-chrome.conf:/etc/neko/supervisord/google-chrome.conf:ro
-      - ./neko/policies.json:/etc/opt/chrome/policies/managed/policies.json:ro
       - neko-profile:/home/neko/chrome-profile
 
 volumes:

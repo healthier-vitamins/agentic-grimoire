@@ -8,3 +8,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # The profile lives in a named volume, which takes this folder's owner when first created.
 RUN mkdir -p /home/neko/chrome-profile && chown neko:neko /home/neko/chrome-profile
+# Built in rather than mounted from the plugin's folder, whose path changes with each plugin update
+# and is removed later. Readable by the neko user whatever the files' mode in the checkout.
+COPY --chmod=644 google-chrome.conf /etc/neko/supervisord/google-chrome.conf
+COPY --chmod=644 policies.json /etc/opt/chrome/policies/managed/policies.json
