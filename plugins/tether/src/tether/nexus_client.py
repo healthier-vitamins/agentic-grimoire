@@ -43,6 +43,7 @@ async def call_nexus(
         headers={"Authorization": f"Bearer {secret}"},
         timeout=httpx2.Timeout(None, connect=CONNECT_TIMEOUT_SECONDS),  # silence does the rest
         follow_redirects=True,
+        trust_env=False,  # a proxy variable must not send the secret through a proxy
     )
     silence = anyio.CancelScope(deadline=anyio.current_time() + SILENCE_LIMIT_SECONDS)
 
