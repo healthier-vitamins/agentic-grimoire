@@ -109,6 +109,29 @@ def test_the_rule_comes_from_the_link_in_claude_and_from_the_hook_elsewhere(
     assert "read all of" in hook_output(SCOUT_HOST="codex")
 
 
+def test_a_retired_copy_only_repairs_the_current_link(monkeypatch, tmp_path):
+    import session_start
+
+    old, new = tmp_path / "old", tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    (old / ".orphaned_at").write_text("")  # Claude Code's mark on a retired version
+    current = tmp_path / "share" / "current"
+    monkeypatch.setattr(session_start, "CURRENT", current)
+
+    def start_session(root):
+        monkeypatch.setattr(session_start, "ROOT", root)
+        session_start.point_current_at_root()
+        return current.resolve()
+
+    assert start_session(old) == old, "a missing link is repaired"
+    assert start_session(new) == new, "a normal copy takes over"
+    assert start_session(old) == new, "a working link is left alone"
+    current.unlink()
+    current.symlink_to(tmp_path / "deleted")
+    assert start_session(old) == old, "a broken link is repaired"
+
+
 def test_a_gate_wired_in_codex_is_reported(scout):
     hooks = scout.HOME / ".codex" / "hooks.json"
     hooks.parent.mkdir(parents=True)
