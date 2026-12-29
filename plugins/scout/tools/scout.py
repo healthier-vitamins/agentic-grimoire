@@ -17,6 +17,7 @@ commands it adds go in ~/.local/bin.
 import json
 import os
 import platform
+import re
 import secrets
 import shutil
 import subprocess
@@ -61,6 +62,9 @@ COMPARE_COST = (
     "a day reuses the saved result. Turn it off per run with --no-compare, or for good with "
     "`scout setup --no-compare`."
 )
+
+# What Docker Engine, Docker Desktop and OrbStack say when a published port is already in use.
+PORT_TAKEN = "port is already allocated|address already in use|ports are not available"
 
 URLS = {
     "searxng": "http://127.0.0.1:8888/search?q=scout&format=json",
@@ -395,7 +399,15 @@ def apply_stack():
     if code == 0:
         code, output = run(compose("up", "-d", "--build"), timeout=1800)
     if code != 0:
-        raise RuntimeError(f"docker compose up failed:\n{output[-1500:]}")
+        cause = ""
+        if re.search(PORT_TAKEN, output):
+            cause = (
+                "\nSomething else holds one of scout's ports, often a SearXNG, Crawl4AI or Neko you "
+                "run yourself, or a Chrome with remote debugging on. Stop it, or if it is your own "
+                f"compose stack, set SCOUT_COMPOSE_DIR=<its folder> in {STACK_ENV} and rerun "
+                f"(see {ROOT / 'README.md'}, 'Moving from a hand-wired gate')."
+            )
+        raise RuntimeError(f"docker compose up failed:\n{output[-1500:]}{cause}")
     deadline = time.time() + STACK_TIMEOUT_SECONDS
     while time.time() < deadline:
         done, detail = check_stack()
