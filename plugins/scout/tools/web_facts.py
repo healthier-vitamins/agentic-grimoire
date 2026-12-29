@@ -11,8 +11,8 @@ Usage: web-facts ITEMS.json OUT_DIR [--pages N] [--no-compare] [--live]
 (marked "cached Nh ago" in the chart); --live runs them fresh.
 
 ITEMS.json is a list like
-    [{"id": "anan", "queries": ["Anan Saigon review", "\"Anan\" Saigon review complaints"],
-      "ask": "What to order, price in VND, and any complaints"}]
+    [{"id": "luma", "queries": ["Cafe Luma review", "\"Cafe Luma\" review complaints"],
+      "ask": "What to order, what it costs, and any complaints"}]
 An item may add "native": false to keep its queries off the Claude and Codex searches.
 
 Discovery runs three searches at once for every query:
@@ -45,11 +45,11 @@ Crawl4AI (through the gate) for pages your own search found, Codex for the rest 
 Claude's WebFetch (through the gate) for pages only Claude found. Then the local Ollama
 model answers `ask` from those pages only. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
-    {"id": "anan", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
+    {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
      "neko_only": ["https://www.tripadvisor.com/..."],
      "discovery": {"providers": {"yours": "ok", "claude": "ok", "codex": "failed"},
                    "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
-                   "chart": "OUT_DIR/anan.md"}}
+                   "chart": "OUT_DIR/luma.md"}}
 Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
 queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
 (web-weekly-review) sums them.
@@ -604,19 +604,30 @@ def _run_cli(command):
         cwd=tempfile.gettempdir(),
     )
     if run.returncode != 0:
-        raise RuntimeError(
-            f"{command[0]} exited {run.returncode}: {run.stderr.strip()[-200:]}"
-        )
+        raise RuntimeError(f"{command[0]} exited {run.returncode}: {_error_line(run)}")
     return run.stdout
+
+
+def _error_line(run):
+    r"""The one line of a failed command's stderr that names the fault; Node prints a stack
+    and an object dump around it.
+
+    >>> dump = "[TypeError: fetch failed] {\n  [cause]: Error: connect ECONNREFUSED\n}\n"
+    >>> _error_line(subprocess.CompletedProcess("node", 1, "", dump))
+    '[cause]: Error: connect ECONNREFUSED'
+    """
+    lines = [line.strip() for line in run.stderr.splitlines() if line.strip()]
+    named = [line for line in lines if "Error:" in line]
+    return (named or lines or ["no message"])[-1][:200]
 
 
 def parse_claude_stream(stream):
     """Hits from the first WebSearch tool result in a `claude -p` stream-json transcript.
 
-    >>> result = 'Web search results for query: "kopi"\\n\\nLinks: [{"title":"Kopi","url":"https://w.org/Kopi"}]\\n\\nKopi is...'
+    >>> result = 'Web search results for query: "luma"\\n\\nLinks: [{"title":"Luma","url":"https://w.org/Luma"}]\\n\\nLuma is...'
     >>> line = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": result}]}})
     >>> parse_claude_stream(line)
-    [{'title': 'Kopi', 'url': 'https://w.org/Kopi'}]
+    [{'title': 'Luma', 'url': 'https://w.org/Luma'}]
     """
     for line in stream.splitlines():
         event = json.loads(line) if line.startswith("{") else {}
@@ -647,9 +658,9 @@ def parse_claude_stream(stream):
 def parse_codex_stream(stream):
     """Hits from the first completed web_search item in a `codex exec --json` stream.
 
-    >>> item = {"type": "web_search", "results": [{"title": "Kopi", "url": "https://w.org/Kopi", "snippet": "Coffee."}]}
+    >>> item = {"type": "web_search", "results": [{"title": "Luma", "url": "https://w.org/Luma", "snippet": "A cafe."}]}
     >>> parse_codex_stream(json.dumps({"type": "item.completed", "item": item}))
-    [{'title': 'Kopi', 'url': 'https://w.org/Kopi', 'snippet': 'Coffee.'}]
+    [{'title': 'Luma', 'url': 'https://w.org/Luma', 'snippet': 'A cafe.'}]
     """
     for line in stream.splitlines():
         event = json.loads(line) if line.startswith("{") else {}
@@ -794,7 +805,7 @@ def _run_google_helper(url):
         timeout=GOOGLE_TIMEOUT_SECONDS,
     )
     if run.returncode != 0:
-        raise RuntimeError(f"Neko unreachable or slow: {run.stderr.strip()[-150:]}")
+        raise RuntimeError(f"Neko unreachable or slow: {_error_line(run)}")
     return run.stdout
 
 
@@ -873,10 +884,10 @@ NATIVE_READERS = {"claude": claude_read, "codex": codex_read}
 def parse_codex_page(stream):
     """Codex's last message, once the stream shows it opened a page instead of answering from memory.
 
-    >>> opened = {"type": "web_search", "action": {"type": "open_page", "url": "https://w.org/Kopi"}}
-    >>> reply = {"type": "agent_message", "text": "Kopi costs $1.40."}
+    >>> opened = {"type": "web_search", "action": {"type": "open_page", "url": "https://w.org/Luma"}}
+    >>> reply = {"type": "agent_message", "text": "Luma opens at 8."}
     >>> parse_codex_page("\\n".join(json.dumps({"type": "item.completed", "item": i}) for i in (opened, reply)))
-    'Kopi costs $1.40.'
+    'Luma opens at 8.'
     """
     opened, reply = False, ""
     for line in stream.splitlines():
@@ -896,10 +907,10 @@ def parse_codex_page(stream):
 def parse_claude_page(stream):
     """Claude's final reply, once the stream shows a WebFetch that worked.
 
-    >>> fetched = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "Kopi"}]}}
-    >>> reply = {"type": "result", "result": "Kopi costs $1.40."}
+    >>> fetched = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "Luma"}]}}
+    >>> reply = {"type": "result", "result": "Luma opens at 8."}
     >>> parse_claude_page("\\n".join(json.dumps(event) for event in (fetched, reply)))
-    'Kopi costs $1.40.'
+    'Luma opens at 8.'
     """
     opened, reply = False, ""
     for line in stream.splitlines():
@@ -976,14 +987,23 @@ def _through_gate(tool_name, tool_input, fetch):
 
 
 def extract_answer(ask, results, pages):
+    first_hits = [hit for result in results for hit in result["hits"][:1]]
     snippets = "\n".join(
         f"- {hit['title']} ({hit['url']}): {hit.get('snippet', '')}"
-        for result in results
-        for hit in result["hits"][:1]
+        for hit in first_hits
     )
     page_blocks = "\n\n".join(
         f"=== PAGE {url} ===\n{text}" for url, text in pages.items()
     )
+    has_snippet = any(hit.get("snippet") for hit in first_hits)
+    if not pages and not has_snippet:
+        return {
+            "answer": "Nothing could be read: no page opened and no search returned "
+            "text. The chart says why.",
+            "facts": [],
+            "against": None,
+            "found": False,
+        }
     question = f"Question: {ask}\n\nSearch snippets:\n{snippets}\n\n{page_blocks}"
     reply = _post_json(
         OLLAMA_URL,
