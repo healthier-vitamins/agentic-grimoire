@@ -4,7 +4,8 @@ A plugin's own CLAUDE.md is ignored, and Claude and Codex both cut a long hook t
 So `scout setup` links the rule (rules/web-access.md) into ~/.claude/rules, which Claude loads
 whole, subagents included; where that link is missing, as in Codex, this hook says to read the
 file. Also points ~/.local/share/scout/current at this copy of the
-plugin, so the commands `scout setup` put in ~/.local/bin follow plugin updates.
+plugin, so the commands `scout setup` put in ~/.local/bin follow plugin updates. A retired copy
+(Claude Code leaves `.orphaned_at` in its folder) only repairs a missing or broken link.
 """
 
 import json
@@ -30,6 +31,10 @@ NOT_SET_UP = (
 
 def point_current_at_root():
     if CURRENT.is_symlink() and CURRENT.resolve() == ROOT:
+        return
+    # A session begun on a since-retired version reruns that copy's hook on resume or compaction.
+    # CURRENT.exists() follows the link, so a broken link is still repaired.
+    if (ROOT / ".orphaned_at").exists() and CURRENT.exists():
         return
     CURRENT.parent.mkdir(parents=True, exist_ok=True)
     temporary = CURRENT.with_name("current.new")
