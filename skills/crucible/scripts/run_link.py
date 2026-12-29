@@ -84,6 +84,15 @@ def questions_past_their_time(notes, now):
     return overdue
 
 
+def is_paused(notes):
+    """Tell whether the user paused the run.
+
+    >>> is_paused("- Ending: end 2026-03-14 17:00, PAUSED by the user"), is_paused("- Ending: none")
+    (True, False)
+    """
+    return bool(re.search(r"^- Ending:.*\bPAUSED\b", notes, re.M))
+
+
 def end_has_come(notes, now):
     """Tell whether the end time the user set has passed.
 
@@ -115,14 +124,17 @@ def reload_message(state):
         notes = opening_block(notes_file.read_text(encoding="utf-8"))
     except OSError:
         return orders + f"\n{notes_file} could not be read. Find it, or ask the user, before you go on."
+    if len(notes) > MAX_NOTES_CHARACTERS:
+        notes = notes[:MAX_NOTES_CHARACTERS] + "\n[cut here, read the file for the rest]"
+    top_of_notes = f"\nThe top of RUN.md:\n\n{notes}"
+    if is_paused(notes):
+        return f"{orders}4. The run is PAUSED: start nothing until the user says resume.\n{top_of_notes}"
     overdue = questions_past_their_time(notes, datetime.now())
     if overdue:
         orders += f"4. The go-ahead time has passed for {', '.join(overdue)}. With no answer from the user, go ahead as recommended and tell them.\n"
     if end_has_come(notes, datetime.now()):
-        orders += "5. The end time the user set has come. Start no new round: hand over the best version, as the Ending section says.\n"
-    if len(notes) > MAX_NOTES_CHARACTERS:
-        notes = notes[:MAX_NOTES_CHARACTERS] + "\n[cut here, read the file for the rest]"
-    return f"{orders}\nThe top of RUN.md:\n\n{notes}"
+        orders += "5. The end time the user set has come. Start no new round: hand over the best version, as references/deadline.md says.\n"
+    return orders + top_of_notes
 
 
 def print_link(state):

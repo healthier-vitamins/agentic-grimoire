@@ -12,29 +12,58 @@ import check_round
 import run_link
 
 SCRIPTS = Path(__file__).parent
-SOURCE = "- https://a.org | read | Google | accepted | why\n"
-LOG = [
-    "ts\tphase\tdecision\twhy\tevidence\tresult",
-    "t\tround 1\tbet A: x\tw\te\tdrop below 5",
-    "t\tround 1\tbet B: x\tw\te\tdrop below 5",
-    "t\tround 1\tkept A: x\tw\te\t9 of 10, baseline 5",
-    "t\tround 1\tdropped B: x\tw\te\t4 of 10, baseline 5",
-]
-NOTES = "## Now\n- Goal: g\n- Ending: none\n- Round: 1\n- Next: n\n- Rules: r\n- Questions: Q2 title\n\n## Plan\n"
+SOURCES = [f"- https://a.org/{number} | read | Google | accepted | why\n" for number in range(5)]
+
+
+def row(round_number, decision, why="w", evidence="runs/a", result="9 of 10, baseline 5, at size 16,000"):
+    return "\t".join(["t", f"round {round_number}", decision, why, evidence, result])
+
+
+def bet(round_number, name):
+    return row(round_number, f"bet {name}: x", "w; closest dropped: none", "a.org", "cheap check: 20 saved cases; drop if: below the baseline")
+
+
+def full_round(round_number, part="speed", gain="gain", verdict="kept"):
+    """Return the rows of one complete round with candidates a and b."""
+    return [
+        bet(round_number, f"{part}/a"),
+        bet(round_number, f"{part}/b"),
+        row(round_number, f"{verdict} a: x", "w; settled by: more cases"),
+        row(round_number, "dropped b: x", result="4 of 10, baseline 5"),
+        row(round_number, f"whole v{round_number}: {gain}", result="9 of 10"),
+    ]
+
+
+BET_A, BET_B, KEPT_A, DROPPED_B, WHOLE = LOG = full_round(1)
+NOTES = ("## Now\n- Goal: g\n- Marks: speed, right first\n- Real size: 16,000 partners\n- Ending: none\n- Round: 1\n- Next: n\n"
+         "- Rules: r\n- Questions: Q2 title\n- Log rows: 5\n\n## Plan\n")
+REPORT = "[a](https://a.org) Speed: 3 s, today 5 s. Right first: 9 of 10, today 5."
 
 
 def write(run_folder, path, text):
     file = run_folder / path
-    file.parent.mkdir(exist_ok=True)
+    file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf-8")
+
+
+def write_log(run_folder, rows, notes=NOTES):
+    """Write the log, and the run notes with the round and row count that belong to it."""
+    last_round = max(int(line.split("\t")[1].split()[1]) for line in rows)
+    write(run_folder, "decisions.tsv", "\n".join(["ts\tphase\tdecision\twhy\tevidence\tresult", *rows]) + "\n")
+    write(run_folder, "RUN.md", notes.replace("Round: 1", f"Round: {last_round}").replace("Log rows: 5", f"Log rows: {len(rows)}"))
+    for number in range(last_round + 1):
+        write(run_folder, f"research/round{number}-angle.md", "## Sources\n" + "".join(SOURCES))
+        write(run_folder, f"reports/round{number}.md", REPORT)
+
+
+def problems_of(run_folder):
+    return "\n".join(check_round.round_problems(run_folder))
 
 
 @pytest.fixture
 def run_folder(tmp_path):
-    write(tmp_path, "decisions.tsv", "\n".join(LOG) + "\n")
-    write(tmp_path, "research/round1-angle.md", "## Sources\n" + SOURCE * 5)
-    write(tmp_path, "reports/round1.md", "[a](https://a.org)")
-    write(tmp_path, "RUN.md", NOTES)
+    write(tmp_path, "runs/a/score.txt", "9 of 10")
+    write_log(tmp_path, LOG)
     return tmp_path
 
 
@@ -48,22 +77,150 @@ def test_a_complete_round_passes(run_folder):
 
 
 @pytest.mark.parametrize("path, old, new, expected", [
-    ("research/round1-angle.md", SOURCE * 5, "", "0 sources"),
-    ("decisions.tsv", LOG[2] + "\n" + LOG[3] + "\n" + LOG[4], LOG[3], "need at least 2"),
+    ("research/round1-angle.md", "".join(SOURCES), "", "0 different addresses"),
+    ("research/round1-angle.md", "".join(SOURCES), SOURCES[0] * 5, "1 different addresses"),
     ("decisions.tsv", "4 of 10, baseline 5", "worse", "no score"),
-    ("decisions.tsv", LOG[4] + "\n", "", "no kept or dropped row"),
     ("reports/round1.md", "https", "x", "no link"),
+    ("reports/round1.md", "Right first", "Order", "add 'right first: <score now>"),
     ("RUN.md", "Round: 1", "Round: 0", "the log says 1"),
     ("RUN.md", "Q2 title", "title", "not numbered"),
-    ("RUN.md", "Q2 title", "", "'- Questions: ...' line"),
+    ("RUN.md", "Q2 title", "", "needs the line '- Questions: "),
     ("RUN.md", "Q2 title", "Q2 title (go ahead 2020-01-01 10:00)", "Q2 is past its go-ahead time"),
+    ("RUN.md", "- Real size: 16,000 partners\n", "", "needs the line '- Real size: "),
+    ("RUN.md", "- Marks: speed, right first\n", "", "'- Marks (from round 2): <names>'"),
+    ("RUN.md", "Log rows: 5", "Log rows: 4", "'- Log rows: 5'"),
+    ("RUN.md", "- Log rows: 5\n", "", "'- Log rows: 5'"),
+    ("RUN.md", "Goal: g", "Goal: " + "g" * run_link.MAX_NOTES_CHARACTERS, "cuts it at 7000"),
 ])
 def test_each_missing_item_is_named(run_folder, path, old, new, expected):
     text = (run_folder / path).read_text(encoding="utf-8")
     assert old in text
     write(run_folder, path, text.replace(old, new))
-    os.utime(run_folder / "RUN.md")
-    assert expected in "\n".join(check_round.round_problems(run_folder))
+    assert expected in problems_of(run_folder)
+
+
+@pytest.mark.parametrize("rows, expected", [
+    ([BET_A, BET_B, KEPT_A, WHOLE], "'b' has a bet in round 1 and no verdict"),
+    ([BET_A, KEPT_A, WHOLE], "need at least 2"),
+    ([BET_A.replace("speed/", ""), *LOG[1:]], "line 2, bet 'a', lacks the part"),
+    ([BET_A.replace("cheap check: 20 saved cases; ", ""), *LOG[1:]], "'cheap check:'"),
+    ([BET_A.replace("drop if: below the baseline", "drop if:"), *LOG[1:]], "'drop if:' with text after it"),
+    ([BET_A.replace("; closest dropped: none", ""), *LOG[1:]], "'closest dropped:'"),
+    ([BET_A, BET_B, KEPT_A.replace(", at size 16,000", ""), DROPPED_B, WHOLE], "'at size 16000'"),
+    ([BET_A, BET_B, KEPT_A.replace("size 16,000", "size 112"), DROPPED_B, WHOLE], "'at size 16000'"),
+    ([BET_A, BET_B, KEPT_A.replace("9 of 10, baseline 5", "better"), DROPPED_B, WHOLE], "candidate 'a' has no score"),
+    ([BET_A, BET_B, KEPT_A.replace("runs/a", "x" * 5000), DROPPED_B, WHOLE], "a file or folder of the run folder"),
+    ([BET_A, BET_B, KEPT_A.replace("runs/a", "runs/gone"), DROPPED_B, WHOLE], "a file or folder of the run folder"),
+    ([BET_A, BET_B, KEPT_A.replace("runs/a", "decisions.tsv"), DROPPED_B, WHOLE], "a file or folder of the run folder"),
+    ([BET_A, BET_B, KEPT_A.replace("kept", "hold").replace("settled by: more cases", ""), DROPPED_B, WHOLE], "'settled by:'"),
+    ([BET_A, BET_B, KEPT_A.replace("a: x", "a, x"), DROPPED_B, WHOLE], "line 4 of the log cannot be read"),
+    ([BET_A, BET_B, KEPT_A.rpartition("\t")[0], DROPPED_B, WHOLE], "line 4 of the log cannot be read"),
+    ([BET_A, BET_B, KEPT_A, DROPPED_B], "no score of the whole product"),
+    ([BET_A, BET_B, KEPT_A, WHOLE, DROPPED_B], "no score of the whole product"),
+    ([*LOG[:4], WHOLE.replace("9 of 10", "better")], "no score of the whole product"),
+    ([*LOG[:4], WHOLE.replace("gain", "done")], "no score of the whole product"),
+    ([*LOG, row(1, "blocked c: a login", result="waiting")], "'meanwhile:'"),
+])
+def test_each_faulty_row_is_named_with_the_row_to_write(run_folder, rows, expected):
+    write_log(run_folder, rows)
+    assert expected in problems_of(run_folder)
+    assert "'round 1 | " in problems_of(run_folder)
+
+
+@pytest.mark.parametrize("rows", [
+    [BET_A, BET_B, KEPT_A.replace("kept", "hold"), DROPPED_B, WHOLE],
+    [*LOG[:4], WHOLE.replace("gain", "no gain, nothing in the product changed")],
+    [*LOG, row(1, "blocked c: a login", result="meanwhile: the offline tests")],
+    [BET_A.replace("drop if:", "drops:"), *LOG[1:], BET_A],
+    [*LOG, row(16, "plan for later: kept short")],
+], ids=["hold", "unchanged product", "blocked", "a corrected bet", "a plan for a later round"])
+def test_each_correct_row_passes(run_folder, rows):
+    write_log(run_folder, rows)
+    write(run_folder, "RUN.md", NOTES.replace("Log rows: 5", f"Log rows: {len(rows)}"))  # the round stays 1
+    assert problems_of(run_folder) == ""
+
+
+def test_the_skill_gives_every_line_and_row_the_check_wants():
+    skill = run_link.SKILL_FILE.read_text(encoding="utf-8")
+    for name in [*check_round.NOTE_LINES, "Marks", "Log rows"]:
+        assert f"     - {name}: <" in skill
+    assert "check_round.py rows" in skill
+    printed = run_script("check_round.py", "rows").stdout
+    for verb in check_round.ROW_FORMS:
+        assert f"| {verb} <" in printed
+
+
+def test_a_run_without_real_data_needs_no_size(run_folder):
+    write_log(run_folder, [line.replace(", at size 16,000", "") for line in LOG], NOTES.replace("16,000 partners", "none"))
+    assert problems_of(run_folder) == ""
+
+
+def test_an_unfinished_earlier_round_is_not_hidden(run_folder):
+    write_log(run_folder, [BET_A, BET_B, KEPT_A, WHOLE, bet(2, "speed/c"), bet(2, "speed/d")])
+    assert "'b' has a bet in round 1" in problems_of(run_folder)
+    assert "round 2 and no verdict" not in problems_of(run_folder)
+
+
+def test_a_verdict_closes_the_bet_of_its_own_round_first(run_folder):
+    round_1_without_b = [BET_A, BET_B, bet(1, "speed/c"), KEPT_A, row(1, "dropped c: x"), WHOLE]
+    write_log(run_folder, [*round_1_without_b, *full_round(2)])
+    assert "'b' has a bet in round 1 and no verdict" in problems_of(run_folder)
+    round_2 = [bet(2, "speed/d"), bet(2, "speed/e"), row(2, "kept d: x"), row(2, "dropped e: x"), row(2, "dropped b: x"), row(2, "whole v2: gain")]
+    write_log(run_folder, [*round_1_without_b, *round_2])
+    assert problems_of(run_folder) == ""
+
+
+@pytest.mark.parametrize("first, second, premise, is_missing", [
+    ("no gain", "no gain", [], True),
+    ("no gain", "no gain", [row(2, "premise same cause: x", result="not measured")], True),
+    ("no gain", "no gain", [row(2, "premise same cause: x", result="true in 3 of 40")], False),
+    ("no gain", "gain", [], False),
+])
+def test_two_rounds_without_gain_need_a_tested_premise(run_folder, first, second, premise, is_missing):
+    write_log(run_folder, [*full_round(1, gain=first), *full_round(2, gain=second), *premise])
+    assert ("'round 2 | premise <name>:" in problems_of(run_folder)) == is_missing
+
+
+def test_a_premise_from_before_the_second_round_does_not_count(run_folder):
+    write_log(run_folder, [*full_round(1, gain="no gain"), row(1, "premise old: x"), *full_round(2, gain="no gain")])
+    assert "both brought no gain" in problems_of(run_folder)
+
+
+def test_a_part_stops_after_three_empty_rounds_until_the_user_answers(run_folder):
+    empty_rounds = [line for number in (1, 2, 3) for line in full_round(number, verdict="hold")]
+    write_log(run_folder, empty_rounds)
+    result = run_script("check_round.py", str(run_folder))
+    assert (result.returncode, "part 'speed' kept nothing in rounds 1, 2, 3, so it stops" in result.stdout) == (0, True)
+
+    write_log(run_folder, [*empty_rounds, *full_round(4, part="ranking")])
+    assert problems_of(run_folder) == ""
+    write_log(run_folder, [*empty_rounds, *full_round(4)])
+    assert "round 4 bet on it again" in problems_of(run_folder)
+    write_log(run_folder, [*empty_rounds, row(3, "continue speed: yes"), *full_round(4)])
+    assert problems_of(run_folder) == ""
+
+
+OLD_LOG = [
+    row(1, "bet A: x", result="below 5"),
+    row(1, "bet B: x", result="below 5"),
+    row(1, "kept A: x", evidence="commit 1a2b", result="9 of 10"),
+    row(1, "dropped B: x", evidence="commit 1a2b", result="4 of 10"),
+    row(1, "kept both, see above"),
+]
+
+
+def test_an_old_log_only_needs_new_lines_in_the_notes(run_folder):
+    write_log(run_folder, OLD_LOG, NOTES.replace("- Marks: speed, right first\n", ""))
+    assert len(check_round.round_problems(run_folder)) == 1
+    assert "'- Marks (from round 2): <names>'" in problems_of(run_folder)
+
+    notes = NOTES.replace("- Marks:", "- Marks (from round 2):")
+    write_log(run_folder, OLD_LOG, notes)
+    assert problems_of(run_folder) == ""
+    write_log(run_folder, [*OLD_LOG, *full_round(2)], notes)
+    assert problems_of(run_folder) == ""
+    write_log(run_folder, [*OLD_LOG, *full_round(2)[:4]], notes)
+    assert "round 2 has no score of the whole product" in problems_of(run_folder)
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -74,28 +231,21 @@ def test_each_missing_item_is_named(run_folder, path, old, new, expected):
 ])
 def test_each_missing_file_is_named(run_folder, path, expected):
     (run_folder / path).unlink()
-    assert expected in "\n".join(check_round.round_problems(run_folder))
-
-
-def test_notes_older_than_the_log_fail(run_folder):
-    os.utime(run_folder / "RUN.md", (1, 1))
-    assert "older than the last log row" in "\n".join(check_round.round_problems(run_folder))
+    assert expected in problems_of(run_folder)
 
 
 def test_the_first_version_needs_no_research(run_folder):
-    write(run_folder, "decisions.tsv", "\n".join(LOG).replace("round 1", "round 0"))
-    write(run_folder, "reports/round0.md", "first version")
-    write(run_folder, "RUN.md", NOTES.replace("Round: 1", "Round: 0"))
-    assert check_round.round_problems(run_folder) == []
+    write_log(run_folder, full_round(0))
+    (run_folder / "research/round0-angle.md").unlink()
+    assert problems_of(run_folder) == ""
 
 
-CODEX_OWES = "t\tround 1\tcodex owes A: grade\tw\te\tresets 18:00\n"
-CODEX_DONE = "t\tround 1\tcodex done A: grade\tw\te\t8 of 10\n"
+CODEX_OWES = row(1, "codex owes A: grade", result="resets 18:00")
+CODEX_DONE = row(1, "codex done A: grade", result="8 of 10")
 
 
-def check_with_codex_grading(run_folder, line, more_log=""):
-    write(run_folder, "decisions.tsv", "\n".join(LOG) + "\n" + more_log)
-    write(run_folder, "RUN.md", NOTES.replace("- Questions", line + "- Questions"))
+def check_with_codex_grading(run_folder, line, more_log=()):
+    write_log(run_folder, [*LOG, *more_log], NOTES.replace("- Questions", line + "- Questions"))
     return run_script("check_round.py", str(run_folder))
 
 
@@ -108,18 +258,18 @@ def check_with_codex_grading(run_folder, line, more_log=""):
     ("- Codex grading: on for round 2\n", True),
 ])
 def test_an_owed_codex_review_is_mentioned_only_while_the_setting_covers_it(run_folder, line, is_mentioned):
-    result = check_with_codex_grading(run_folder, line, CODEX_OWES)
+    result = check_with_codex_grading(run_folder, line, [CODEX_OWES])
     assert (result.returncode, "Codex still owes" in result.stdout) == (0, is_mentioned)
-    assert "Codex still owes" not in check_with_codex_grading(run_folder, line, CODEX_OWES + CODEX_DONE).stdout
+    assert "Codex still owes" not in check_with_codex_grading(run_folder, line, [CODEX_OWES, CODEX_DONE]).stdout
 
 
 @pytest.mark.parametrize("setting, more_log, expected", [
-    ("on for round 2", "", None),
-    ("on for round 1", "", "set it to off"),
-    ("on for round 0", "", "set it to off"),
-    ("on for round 1", CODEX_OWES, None),
-    ("on for round 1", CODEX_OWES + CODEX_DONE, "set it to off"),
-    ("on for this round", "", "must say off, on"),
+    ("on for round 2", [], None),
+    ("on for round 1", [], "set it to off"),
+    ("on for round 0", [], "set it to off"),
+    ("on for round 1", [CODEX_OWES], None),
+    ("on for round 1", [CODEX_OWES, CODEX_DONE], "set it to off"),
+    ("on for this round", [], "must say off, on"),
 ])
 def test_one_round_of_codex_grading_expires_when_nothing_is_owed(run_folder, setting, more_log, expected):
     result = check_with_codex_grading(run_folder, f"- Codex grading: {setting}\n", more_log)
@@ -128,9 +278,8 @@ def test_one_round_of_codex_grading_expires_when_nothing_is_owed(run_folder, set
 
 
 def test_one_round_of_codex_grading_lasts_while_the_round_is_incomplete(run_folder):
-    (run_folder / "reports/round1.md").unlink()
-    result = check_with_codex_grading(run_folder, "- Codex grading: on for round 1\n")
-    assert "no progress report" in result.stdout
+    result = check_with_codex_grading(run_folder, "- Codex grading: on for round 1\n", [bet(1, "speed/c")])
+    assert "'c' has a bet in round 1 and no verdict" in result.stdout
     assert "set it to off" not in result.stdout
 
 
@@ -172,6 +321,17 @@ def test_no_round_starts_after_the_end_time(run_folder, tmp_path, year, has_come
     result = run_script("check_round.py", str(run_folder))
     assert ("STOP" in result.stdout, result.returncode) == (has_come, int(has_come))
     assert ("end time the user set has come" in hook_output(tmp_path, result.stdout)) == has_come
+
+
+def test_a_paused_run_starts_nothing_and_hands_nothing_over(run_folder, tmp_path):
+    ending = "Ending: end 2020-01-01 17:00, PAUSED by the user"
+    write(run_folder, "RUN.md", NOTES.replace("Ending: none", ending).replace("Q2 title", "Q2 title (go ahead 2020-01-01 10:00)"))
+    result = run_script("check_round.py", str(run_folder))
+    assert (result.returncode, "PAUSED: start nothing" in result.stdout) == (1, True)
+    reload = hook_output(tmp_path, result.stdout)
+    assert "PAUSED: start nothing" in reload
+    for wrong_order in ("hand over", "go ahead as recommended"):
+        assert wrong_order not in result.stdout + reload
 
 
 def test_the_round_check_links_the_chat(run_folder, tmp_path):

@@ -1,21 +1,25 @@
-"""Refuse to start a round while the last one is incomplete.
+"""Refuse to start a round while an earlier one is incomplete.
 
-Usage: python3 check_round.py <run folder>
+Usage:
+  python3 check_round.py <run folder>  check the run
+  python3 check_round.py rows          print the form of each row it reads
 
-Prints everything that is missing, or that the end time has come, and exits 1. Otherwise it
-prints "ok" and exits 0. It also links the chat to the run again, so the reload after a
-compaction works even if the first link was missed.
+The check prints everything that is missing, or that the run is paused or its end time has come, and
+exits 1. Otherwise it prints "ok" and exits 0. It also links the chat to the run again, so the
+reload after a compaction works even if the first link was missed.
 
-What it reads in decisions.tsv, where <N> is the round and <name> the candidate:
-  phase "round <N>", decision "bet <name>: ..."
-  phase "round <N>", decision "kept <name>: ..." or "dropped <name>: ...", result with the score
-  decision "codex owes <name>: ..." and later "codex done <name>: ..."
+It checks the oldest unfinished of the last two rounds. A round exists once decisions.tsv has a
+bet, kept, dropped or hold row with phase "round <N>"; other rows, such as plans, do not count.
+ROW_FORMS below lists the rows it reads, and NOTE_LINES the lines of the top block of RUN.md.
+Its Marks line switches on the checks of the newer rows: "- Marks: ..." for every round,
+"- Marks (from round 5): ..." from round 5 on, for a log that began before those checks.
 
-What it reads in RUN.md about Codex grading: "off", "on" or "on for round <N>". No line means off.
-One round covers round <N> and any review still owed by then. After that the line must say off.
+Codex grading in RUN.md says "off", "on" or "on for round <N>". No line means off. One round
+covers round <N> and any review still owed by then. After that the line must say off.
 
 Round 0 is the first version, built from what the models know, so it needs no web research.
 """
+import os
 import re
 import sys
 from datetime import datetime
@@ -25,58 +29,281 @@ import check_sources
 import run_link
 
 MIN_CANDIDATES = 2
-NOTE_FIELDS = ("Goal", "Ending", "Round", "Next", "Rules", "Questions")
+MAX_EMPTY_ROUNDS = 3  # rounds in a row on one part with nothing kept, before the user is asked
+VERDICTS = ("kept", "dropped", "hold")
+AT_SIZE = re.compile(r"at size (\d[\d.,]*)", re.I)
+
+# The cells after the time: phase | decision | why | evidence | result.
+ROW_FORMS = {
+    "bet": "bet <part>/<name>: <change> | <why>; closest dropped: <name and the new evidence, or none> | <source>"
+           " | cheap check: <test>; drop if: <result against the baseline on the same cases>",
+    "kept": "kept <name>: <change> | <why> | runs/<folder> | <score and the baseline's>, at size <the real size>",
+    "dropped": "dropped <name>: <change> | <why> | runs/<folder> | <score and the baseline's>",
+    "hold": "hold <name>: <change> | <why>; settled by: <test> | runs/<folder> | <score and the baseline's>",
+    "whole": "whole <version>: <gain or no gain> | <why> | runs/<folder> | <score of the whole product>",
+    "premise": "premise <name>: <the assumption the candidates share> | <why> | runs/<folder> | <what the direct test measured>",
+    "continue": "continue <part>: <the user's answer> | <why> | <question number> | <what goes on>",
+    "blocked": "blocked <name>: <what it waits for> | <why> | <evidence> | meanwhile: <the work that goes on>",
+}
+# Words a row must hold, in any cell, with text after them.
+WORDS_NEEDED = {
+    "bet": ("cheap check:", "drop if:", "closest dropped:"),
+    "hold": ("settled by:",),
+    "blocked": ("meanwhile:",),
+}
+NOTE_LINES = {
+    "Goal": "<the goal and its pass mark>",
+    "Real size": "<how big the real data is, such as 16,000 partners, or none>",
+    "Ending": "<end YYYY-MM-DD HH:MM, or none>",
+    "Round": "<number>",
+    "Next": "<the next action>",
+    "Rules": "<what every round must follow>",
+    "Questions": "<Q1 title (default in use), or none>",
+}
+
+
+def row_to_write(verb, round_number, name="<name>"):
+    return f"'round {round_number} | {ROW_FORMS[verb].replace('<name>:', name + ':')}'"
 
 
 def read_log(log_text):
     """Turn the log into one record per named decision.
 
-    >>> read_log("ts\\tround 2\\tkept A: faster\\twhy\\truns/a\\t9 of 10")
-    [{'round': 2, 'verb': 'kept', 'name': 'a', 'result': '9 of 10'}]
+    A bet, kept or dropped row in another form becomes an "unreadable" record named after its
+    first word, so that it is reported and not skipped.
+
+    >>> log = "ts\\tround 2\\tbet speed/A: cache\\twhy\\ta.org\\tdrop if: slower"
+    >>> read_log(log) == [{'line': 1, 'round': 2, 'verb': 'bet', 'part': 'speed', 'name': 'a', 'says': 'cache',
+    ...     'cells': 'bet speed/A: cache | why | a.org | drop if: slower', 'evidence': 'a.org', 'result': 'drop if: slower'}]
+    True
+    >>> [(row["verb"], row["name"]) for row in read_log("ts\\tround 2\\tkept A, faster\\twhy\\truns/a\\t9 of 10")]
+    [('unreadable', 'kept')]
     """
     records = []
-    for line in log_text.splitlines():
-        cells = line.split("\t")
-        if len(cells) < 6:
-            continue
-        round_match = re.match(r"round (\d+)\b", cells[1].strip(), re.I)
+    for line_number, line in enumerate(log_text.splitlines(), start=1):
+        cells = [cell.strip() for cell in line.split("\t")]
+        round_match = re.match(r"round (\d+)\b", cells[1], re.I) if len(cells) >= 3 else None
         if not round_match:
             continue
-        decision = re.match(r"(bet|kept|dropped|codex owes|codex done) ([^:]+):", cells[2].strip(), re.I)
+        verbs = "|".join([*ROW_FORMS, "codex owes", "codex done"])
+        decision = re.match(rf"({verbs}) ([^:]+):(.*)", cells[2], re.I)
+        if decision and len(cells) >= 6:
+            verb, full_name, says = decision.groups()
+            part, slash, name = full_name.partition("/")
+            if not slash:
+                part, name = "", full_name
+        else:
+            first_word = re.match(r"\W*(bet|kept|dropped)\b", cells[2], re.I)
+            if not first_word:
+                continue
+            verb, part, name, says = "unreadable", "", first_word.group(1), ""
         records.append({
+            "line": line_number,
             "round": int(round_match.group(1)),
-            "verb": decision.group(1).lower() if decision else "",
-            "name": decision.group(2).strip().lower() if decision else "",
-            "result": cells[5].strip(),
+            "verb": verb.lower(),
+            "part": part.strip().lower(),
+            "name": name.strip().lower(),
+            "says": says.strip(),
+            "cells": " | ".join(cells[2:]),
+            "evidence": cells[4] if len(cells) > 4 else "",
+            "result": cells[5] if len(cells) > 5 else "",
         })
     return records
 
 
-def candidate_problems(records, last_round):
-    bets = set()
-    verdicts = {}
+def without_superseded(records):
+    """Keep the newest of the rows that say the same thing, since a wrong row is corrected by a new one.
+
+    >>> log = "t\\tround 1\\tkept a: x\\tw\\te\\t9\\nt\\tround 1\\tdropped a: x\\tw\\te\\t4"
+    >>> [(row["verb"], row["result"]) for row in without_superseded(read_log(log))]
+    [('dropped', '4')]
+    """
+    newest = {}
+    for record in records:
+        kind = "verdict" if record["verb"] in VERDICTS else record["verb"]
+        if kind == "unreadable":
+            kind = record["line"]
+        newest[(record["round"], kind, record["name"])] = record
+    return sorted(newest.values(), key=lambda record: record["line"])
+
+
+def match_verdicts(records):
+    """Return the bets without a verdict and the verdicts, both by the round of the bet and its name.
+
+    A verdict belongs to the bet of its own round. Without one, it closes the oldest open bet of that name.
+
+    >>> log = "t\\tround 1\\tbet a: x\\tw\\te\\tr\\nt\\tround 2\\tbet a: y\\tw\\te\\tr\\nt\\tround 2\\tkept a: y\\tw\\te\\t9"
+    >>> open_bets, verdicts = match_verdicts(read_log(log))
+    >>> list(open_bets), list(verdicts)
+    ([(1, 'a')], [(2, 'a')])
+    """
+    open_bets = {}
     for record in records:
         if record["verb"] == "bet":
-            bets.add(record["name"])
-        if record["verb"] in ("kept", "dropped"):
-            verdicts[record["name"]] = record
+            open_bets[(record["round"], record["name"])] = record
+    verdicts = {}
+    for record in records:
+        if record["verb"] not in VERDICTS:
+            continue
+        bet = (record["round"], record["name"])
+        if bet not in open_bets:
+            for round_number, name in sorted(open_bets):
+                if name == record["name"] and round_number < record["round"]:
+                    bet = (round_number, name)
+                    break
+        open_bets.pop(bet, None)
+        verdicts[bet] = record
+    return open_bets, verdicts
 
+
+def candidate_problems(records, round_number):
+    open_bets, verdicts = match_verdicts(records)
     found = []
-    for name in sorted(bets - set(verdicts)):
-        found.append(f"candidate '{name}' has a bet and no kept or dropped row")
-    judged = [record for record in verdicts.values() if record["round"] == last_round]
-    if len(judged) < MIN_CANDIDATES:
-        found.append(f"{len(judged)} candidates kept or dropped in round {last_round}, need at least {MIN_CANDIDATES}")
+    candidates = 0
+    for bet_round, name in sorted(open_bets):
+        if bet_round <= round_number:
+            found.append(f"candidate '{name}' has a bet in round {bet_round} and no verdict: "
+                         f"log {row_to_write('kept', bet_round, name)}, or dropped or hold")
+        if bet_round == round_number:
+            candidates += 1
+    judged = [record for (bet_round, _), record in verdicts.items() if bet_round == round_number]
+    candidates += len(judged)
+    if candidates < MIN_CANDIDATES:
+        found.append(f"{candidates} candidates in round {round_number}, need at least {MIN_CANDIDATES}: "
+                     f"build another from {row_to_write('bet', round_number)}")
     for record in judged:
-        if not re.search(r"\d", record["result"]):
-            found.append(f"candidate '{record['name']}' has no score in its result cell")
+        if not re.search(r"\d", re.sub(AT_SIZE, "", record["result"])):
+            found.append(f"candidate '{record['name']}' has no score in its result cell: "
+                         f"log it again as {row_to_write(record['verb'], record['round'], record['name'])}")
     return found
 
 
-def research_problems(run_folder, last_round):
-    files = sorted((run_folder / "research").glob(f"round{last_round}-*.md"))
+def first_number(text):
+    """
+    >>> first_number("about 16,000 partners"), first_number("none")
+    ('16000', None)
+    """
+    number = re.search(r"\d[\d.,]*", text)
+    return number.group().rstrip(".,").replace(",", "") if number else None
+
+
+def names_a_file_of_the_run(evidence, run_folder):
+    """Tell whether the cell names something in the run folder. The log cannot be its own evidence."""
+    folder = run_folder.resolve()
+    for path in [evidence, *re.split(r"[\s,;:`]+", evidence)]:
+        file = (folder / path).resolve()
+        # os.path.exists says False for a cell too long to be a path, where Path.exists raises.
+        if folder in file.parents and os.path.exists(file) and file != folder / "decisions.tsv":
+            return True
+    return False
+
+
+def row_problems(records, round_number, real_size, run_folder):
+    found = []
+    for record in records:
+        if record["round"] != round_number:
+            continue
+        verb = record["verb"]
+        if verb == "unreadable":
+            found.append(f"line {record['line']} of the log cannot be read: correct it to six cells with tabs between them, "
+                         f"the time and then {row_to_write(record['name'], round_number)}")
+            continue
+        missing = []
+        if verb == "bet" and not record["part"]:
+            missing.append("the part it works on, '<part>/<name>'")
+        for words in WORDS_NEEDED.get(verb, ()):
+            if not re.search(re.escape(words) + r" *[^\s|;,.]", record["cells"], re.I):
+                missing.append(f"'{words}' with text after it")
+        size = AT_SIZE.search(record["cells"])
+        size_needed = first_number(real_size)
+        if verb == "kept" and size_needed and not (size and first_number(size.group(1)) == size_needed):
+            missing.append(f"'at size {size_needed}', the real size")
+        if verb in VERDICTS and not names_a_file_of_the_run(record["evidence"], run_folder):
+            missing.append("a file or folder of the run folder in its evidence cell, not the log")
+        if missing:
+            found.append(f"line {record['line']}, {verb} '{record['name']}', lacks {' and '.join(missing)}: "
+                         f"log it again as {row_to_write(verb, round_number, record['name'])}")
+    return found
+
+
+def whole_row(records, round_number):
+    """Return the round's newest score of the whole product, or None when a later verdict changed the product."""
+    newest = None
+    for record in records:
+        if record["round"] != round_number:
+            continue
+        if record["verb"] in ("kept", "dropped"):
+            newest = None
+        is_scored = re.match(r"(no )?gain\b", record["says"], re.I) and re.search(r"\d", record["result"])
+        if record["verb"] == "whole" and is_scored:
+            newest = record
+    return newest
+
+
+def whole_problems(records, rounds, round_number):
+    whole = whole_row(records, round_number)
+    if not whole:
+        return [f"round {round_number} has no score of the whole product after its last kept or dropped row: "
+                f"log {row_to_write('whole', round_number)}. If nothing in the product changed, repeat the earlier score and say so"]
+    earlier_rounds = [number for number in rounds if number < round_number]
+    whole_before = whole_row(records, earlier_rounds[-1]) if earlier_rounds else None
+    if not whole_before:
+        return []
+    for row in (whole_before, whole):
+        if not row["says"].lower().startswith("no gain"):
+            return []
+    for record in records:
+        if record["verb"] == "premise" and record["line"] > whole["line"] and re.search(r"\d", record["result"]):
+            return []
+    return [f"rounds {earlier_rounds[-1]} and {round_number} both brought no gain: test the assumption their candidates share, "
+            f"then log {row_to_write('premise', round_number)}, with a number in the result"]
+
+
+def empty_rounds_on(part, records, before_round):
+    """Return the rounds that bet on a part since its last kept row or the user's last answer about it.
+
+    >>> log = "\\n".join(f"t\\tround {number}\\tbet speed/a: x\\tw\\te\\tr" for number in (1, 2, 3))
+    >>> empty_rounds_on("speed", read_log(log), before_round=4)
+    [1, 2, 3]
+    >>> empty_rounds_on("speed", read_log(log + "\\nt\\tround 3\\tcontinue speed: yes\\tw\\tQ4\\tr"), before_round=4)
+    []
+    """
+    bets = [record for record in records if record["verb"] == "bet" and record["part"] == part]
+    names = {bet["name"] for bet in bets}
+    last_kept_round = -1
+    answered_on_line = 0
+    for record in records:
+        if record["verb"] == "kept" and record["round"] < before_round and record["name"] in names and record["part"] in ("", part):
+            last_kept_round = max(last_kept_round, record["round"])
+        if record["verb"] == "continue" and record["name"] == part:
+            answered_on_line = record["line"]
+    empty = {bet["round"] for bet in bets if bet["line"] > answered_on_line and last_kept_round < bet["round"] < before_round}
+    return sorted(empty)
+
+
+def stopped_parts(records, round_number):
+    """Return the parts that may get no bet in this round, each with its empty rounds."""
+    stopped = {}
+    for part in sorted({record["part"] for record in records if record["verb"] == "bet" and record["part"]}):
+        empty = empty_rounds_on(part, records, round_number)
+        if len(empty) >= MAX_EMPTY_ROUNDS:
+            stopped[part] = f"part '{part}' kept nothing in rounds {', '.join(map(str, empty))}"
+    return stopped
+
+
+def stopped_part_problems(records, round_number):
+    found = []
+    for part, reason in stopped_parts(records, round_number).items():
+        bets = [record for record in records if (record["verb"], record["part"], record["round"]) == ("bet", part, round_number)]
+        if bets:
+            found.append(f"{reason}, and round {round_number} bet on it again: ask the user, then log {row_to_write('continue', round_number)}")
+    return found
+
+
+def research_problems(run_folder, round_number):
+    files = sorted((run_folder / "research").glob(f"round{round_number}-*.md"))
     if not files:
-        return [f"no web research: research/round{last_round}-<angle>.md"]
+        return [f"no web research: write research/round{round_number}-<angle>.md"]
     found = []
     for file in files:
         for problem in check_sources.problems(file.read_text(encoding="utf-8")):
@@ -84,44 +311,74 @@ def research_problems(run_folder, last_round):
     return found
 
 
-def report_problems(run_folder, last_round):
-    report = run_folder / "reports" / f"round{last_round}.md"
+def report_problems(run_folder, round_number, marks):
+    report = run_folder / "reports" / f"round{round_number}.md"
     if not report.is_file():
-        return [f"no progress report: reports/{report.name}"]
-    if last_round > 0 and "](http" not in report.read_text(encoding="utf-8"):
-        return [f"reports/{report.name} has no link to a source"]
-    return []
-
-
-def notes_problems(run_folder, last_round):
-    notes_file = run_folder / "RUN.md"
-    if not notes_file.is_file():
-        return ["no RUN.md"]
-    notes = run_link.opening_block(notes_file.read_text(encoding="utf-8"))
-    fields = dict(re.findall(r"^- (\w+):[ \t]*(.*)$", notes, re.M))
+        return [f"no progress report: write reports/{report.name}"]
+    text = report.read_text(encoding="utf-8")
     found = []
-    for question in run_link.questions_past_their_time(notes, datetime.now()):
-        found.append(f"{question} is past its go-ahead time: go ahead as recommended, tell the user, and take it off the Questions line")
-    for name in NOTE_FIELDS:
-        if not fields.get(name, "").strip():
-            found.append(f"the top block of RUN.md has no '- {name}: ...' line")
-    if fields.get("Round") and not re.match(rf"{last_round}\b", fields["Round"]):
-        found.append(f"RUN.md says round {fields['Round']}, the log says {last_round}")
-    if fields.get("Questions") and not re.match(r"none\b|.*\bQ\d+", fields["Questions"], re.I):
-        found.append("the questions in RUN.md are not numbered (Q1, Q2) and do not say none")
-    if notes_file.stat().st_mtime < (run_folder / "decisions.tsv").stat().st_mtime:
-        found.append("RUN.md is older than the last log row, bring it up to date")
+    if round_number > 0 and "](http" not in text:
+        found.append(f"reports/{report.name} has no link to a source: add [<site>](https://...)")
+    for mark in marks:
+        if mark.lower() not in text.lower():
+            found.append(f"reports/{report.name} leaves out a pass mark: add '{mark}: <score now>, <score of what exists today>'")
     return found
 
 
-def codex_grading(run_folder):
-    """Return the setting in the top block of RUN.md, "off" when it is not there."""
+def read_notes(run_folder):
+    """Return the top block of RUN.md, "" when the file is not there."""
     notes_file = run_folder / "RUN.md"
-    if not notes_file.is_file():
-        return "off"
-    notes = run_link.opening_block(notes_file.read_text(encoding="utf-8"))
-    line = re.search(r"^- Codex grading:[ \t]*(\S.*)$", notes, re.M)
-    return line.group(1).strip().lower() if line else "off"
+    return run_link.opening_block(notes_file.read_text(encoding="utf-8")) if notes_file.is_file() else ""
+
+
+def note(notes, name):
+    line = re.search(rf"^- {name}:[ \t]*(\S.*)$", notes, re.M)
+    return line.group(1).strip() if line else ""
+
+
+def read_marks(notes):
+    """Return the round from which the newer rows are checked, and the name of each pass mark.
+
+    >>> read_marks("- Marks: speed, right first"), read_marks("- Marks (from round 5): speed"), read_marks("")
+    ((0, ['speed', 'right first']), (5, ['speed']), (None, []))
+    """
+    line = re.search(r"^- Marks(?: \(from round (\d+)\))?:[ \t]*(\S.*)$", notes, re.M)
+    if not line:
+        return None, []
+    names = [name.strip() for name in line.group(2).split(",") if name.strip()]
+    return int(line.group(1) or 0), names
+
+
+def notes_problems(notes, last_round, log_text):
+    if not notes:
+        return ["no RUN.md"]
+    found = []
+    for question in run_link.questions_past_their_time(notes, datetime.now()):
+        found.append(f"{question} is past its go-ahead time: go ahead as recommended, tell the user, and take it off the Questions line")
+    for name, value in NOTE_LINES.items():
+        if not note(notes, name):
+            found.append(f"the top block of RUN.md needs the line '- {name}: {value}'")
+    if read_marks(notes)[0] is None:
+        found.append("the top block of RUN.md needs the line '- Marks: <short name of each pass mark, with commas>', or, when the log "
+                     f"began before this line existed, '- Marks (from round {last_round + 1}): <names>', which leaves the older rows as they are")
+    round_line = note(notes, "Round")
+    if round_line and not re.match(rf"({last_round}|{last_round + 1})\b", round_line):
+        found.append(f"RUN.md says round {round_line}, the log says {last_round}: write '- Round: {last_round}'")
+    questions = note(notes, "Questions")
+    if questions and not re.match(r"none\b|.*\bQ\d+", questions, re.I):
+        found.append("the questions in RUN.md are not numbered: write '- Questions: Q1 <title>, Q2 <title>' or '- Questions: none'")
+    log_rows = [line for line in log_text.splitlines() if line.strip() and not line.startswith("ts\t")]
+    if note(notes, "Log rows") != str(len(log_rows)):
+        found.append(f"RUN.md was not brought up to date after the last log row: do that, then write '- Log rows: {len(log_rows)}' in its top block")
+    if len(notes) > run_link.MAX_NOTES_CHARACTERS:
+        found.append(f"the top block of RUN.md has {len(notes)} characters and the reload after a compaction cuts it at "
+                     f"{run_link.MAX_NOTES_CHARACTERS}: move detail below the second heading")
+    return found
+
+
+def codex_grading(notes):
+    """Return the Codex grading setting, "off" when the line is not there."""
+    return note(notes, "Codex grading").lower() or "off"
 
 
 def codex_grading_problems(setting, records, last_round, last_round_is_complete):
@@ -167,42 +424,79 @@ def reviews_codex_owes(records, setting):
     return owed
 
 
+def one_round_problems(run_folder, records, rounds, round_number, notes):
+    first_checked_round, marks = read_marks(notes)
+    has_new_rows = first_checked_round is not None and round_number >= first_checked_round
+    found = candidate_problems(records, round_number)
+    if has_new_rows:
+        found += row_problems(records, round_number, note(notes, "Real size"), run_folder)
+        found += whole_problems(records, rounds, round_number)
+        found += stopped_part_problems(records, round_number)
+    if round_number > 0:
+        found += research_problems(run_folder, round_number)
+    found += report_problems(run_folder, round_number, marks if has_new_rows else [])
+    return found
+
+
+def candidate_rounds(records):
+    """Return the rounds that hold a candidate's row. A plan for the next round does not start it."""
+    return sorted({record["round"] for record in records if record["verb"] in ("bet", *VERDICTS, "unreadable")})
+
+
 def round_problems(run_folder):
     log_file = run_folder / "decisions.tsv"
     if not log_file.is_file():
         return ["no decisions.tsv"]
-    records = read_log(log_file.read_text(encoding="utf-8"))
-    if not records:
-        return ["the log has no row with phase 'round <N>'"]
-    last_round = max(record["round"] for record in records)
+    log_text = log_file.read_text(encoding="utf-8")
+    all_records = read_log(log_text)
+    records = without_superseded(all_records)
+    rounds = candidate_rounds(records)
+    if not rounds:
+        return [f"the log has no candidate: log {row_to_write('bet', 0)}"]
 
-    found = candidate_problems(records, last_round)
-    if last_round > 0:
-        found += research_problems(run_folder, last_round)
-    found += report_problems(run_folder, last_round)
-    found += notes_problems(run_folder, last_round)
-    found += codex_grading_problems(codex_grading(run_folder), records, last_round, last_round_is_complete=not found)
+    notes = read_notes(run_folder)
+    found = []
+    for round_number in rounds[-2:]:
+        found = one_round_problems(run_folder, records, rounds, round_number, notes)
+        if found:
+            break  # the oldest unfinished round comes first
+    found += notes_problems(notes, rounds[-1], log_text)
+    found += codex_grading_problems(codex_grading(notes), all_records, rounds[-1], last_round_is_complete=not found)
     return found
+
+
+def print_rows():
+    print("The cells after the time, with a tab in place of each ' | ':")
+    for verb in ROW_FORMS:
+        print(row_to_write(verb, "<N>").strip("'"))
 
 
 def main(run_folder):
     run_link.main(["start", str(run_folder)])
-    notes_file = run_folder / "RUN.md"
-    if notes_file.is_file() and run_link.end_has_come(notes_file.read_text(encoding="utf-8"), datetime.now()):
+    notes = read_notes(run_folder)
+    if run_link.is_paused(notes):
+        print("PAUSED: start nothing until the user says resume, then take PAUSED out of the Ending line")
+        return 1
+    if run_link.end_has_come(notes, datetime.now()):
         print("STOP, the end time the user set has come: start no new round, hand over the best version")
         return 1
     found = round_problems(run_folder)
-    print("ok, start the next round" if not found else "FAIL, finish the last round first")
+    print("ok, start the next round" if not found else "FAIL, finish this first")
     for problem in found:
         print(f"  - {problem}")
     if (run_folder / "decisions.tsv").is_file():
         records = read_log((run_folder / "decisions.tsv").read_text(encoding="utf-8"))
-        for name, reset in reviews_codex_owes(records, codex_grading(run_folder)).items():
+        for name, reset in reviews_codex_owes(records, codex_grading(notes)).items():
             print(f"  note: Codex still owes a review of '{name}' ({reset}). Run it now if its quota is back.")
+        next_round = max(candidate_rounds(records), default=0) + 1
+        for reason in stopped_parts(without_superseded(records), next_round).values():
+            print(f"  note: {reason}, so it stops. Ask the user about it, bet on other parts, and after a yes log {row_to_write('continue', next_round)}.")
     return 1 if found else 0
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
+    if sys.argv[1] == "rows":
+        sys.exit(print_rows())
     sys.exit(main(Path(sys.argv[1])))
