@@ -16,7 +16,7 @@ engines:
   - name: google
     disabled: false
   - name: bing
-    disabled: true  # 2026-11-29: returned pages unrelated to the query
+    disabled: true  # returned pages unrelated to the query
   - name: qwant
     disabled: false
   - name: yahoo

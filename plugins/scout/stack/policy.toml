@@ -1,4 +1,4 @@
-# How long the web gate (~/.claude/hooks/web_gate.py) keeps a copy of a page.
+# How long scout's web gate keeps a copy of a page.
 # Each `match` is a regex searched in "host/path" (www. removed), e.g. "docs.python.org/3/library/".
 # The first matching rule wins. days = 0 means never cache: always fetch live.
 
@@ -7,12 +7,12 @@ search_days = 1    # identical SearXNG searches
 
 # Live data: prices, stock, travel availability, weather, exchange rates.
 [[rule]]
-match = '(^|\.)(shopee|lazada|amazon|carousell|qoo10|ebay|aliexpress)\.|booking\.com|agoda\.|klook\.|expedia\.|trip\.com|skyscanner\.|airbnb\.|weather|accuweather|xe\.com|/(cart|checkout|flights?)(/|$)'
+match = '(^|\.)(amazon|ebay|aliexpress|walmart|etsy|bestbuy)\.|booking\.com|agoda\.|klook\.|expedia\.|trip\.com|skyscanner\.|airbnb\.|weather|accuweather|xe\.com|/(cart|checkout|flights?)(/|$)'
 days = 0
 
 # Stable reference: official docs, encyclopedias, papers, standards, laws.
 [[rule]]
-match = '^(docs\.|developer\.|devdocs\.|[^/]*\.readthedocs\.io/|[^/]*wikipedia\.org/|arxiv\.org/|doi\.org/|dl\.acm\.org/|ieeexplore\.ieee\.org/|rfc-editor\.org/|datatracker\.ietf\.org/|man7\.org/|pypi\.org/project/|sso\.agc\.gov\.sg/)|code\.claude\.com/docs/|\.gov(\.[a-z]{2})?/'
+match = '^(docs\.|developer\.|devdocs\.|[^/]*\.readthedocs\.io/|[^/]*wikipedia\.org/|arxiv\.org/|doi\.org/|dl\.acm\.org/|ieeexplore\.ieee\.org/|rfc-editor\.org/|datatracker\.ietf\.org/|man7\.org/|pypi\.org/project/)|code\.claude\.com/docs/|\.gov(\.[a-z]{2})?/'
 days = 30
 
 # Files pinned to a commit never change.
