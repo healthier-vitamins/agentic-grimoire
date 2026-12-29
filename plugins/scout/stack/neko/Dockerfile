@@ -12,3 +12,6 @@ RUN mkdir -p /home/neko/chrome-profile && chown neko:neko /home/neko/chrome-prof
 # and is removed later. Readable by the neko user whatever the files' mode in the checkout.
 COPY --chmod=644 google-chrome.conf /etc/neko/supervisord/google-chrome.conf
 COPY --chmod=644 policies.json /etc/opt/chrome/policies/managed/policies.json
+# A crash or a kill leaves lock files behind, the X server's in /tmp and Chrome's in the profile
+# volume, and either stops Chrome from starting. Clear them at start, while nothing is running.
+CMD ["sh", "-c", "rm -f /tmp/.X99-lock /tmp/.X11-unix/X99 /home/neko/chrome-profile/Singleton*; exec /usr/bin/supervisord -c /etc/neko/supervisord.conf"]
