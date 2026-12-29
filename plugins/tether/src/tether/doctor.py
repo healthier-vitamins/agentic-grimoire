@@ -6,6 +6,7 @@ Each check returns what it found, or raises SetupError with the fix. Setup runs 
 checks, so the two never disagree about what "working" means.
 """
 
+import hashlib
 import shutil
 import stat
 from collections.abc import Callable
@@ -14,8 +15,9 @@ from pathlib import Path
 import httpx
 
 from tether import web_search as web_search_module
+from tether.devices import load_devices
 from tether.host import is_active, is_lingering
-from tether.install import ROLES_BY_MODE, Install, SetupError
+from tether.install import PRIVATE_FILE_MODE, ROLES_BY_MODE, Install, SetupError
 from tether.probes import http_answer, list_tools
 from tether.tailscale import Tailnet, own_host, read_tailnet, serve_target
 
@@ -30,9 +32,9 @@ __all__ = [
     "hub_local_url",
     "nexus_url",
     "run_doctor",
+    "service_fingerprint",
 ]
 
-PRIVATE_FILE_MODE = 0o600
 PROGRAM_FIXES = {
     "uv": "install uv: https://docs.astral.sh/uv/getting-started/installation/",
     "cloudflared": "install cloudflared: https://pkg.cloudflare.com/index.html",
@@ -47,7 +49,7 @@ def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -
     state = install.read_state()
     if state.get("mode") not in ROLES_BY_MODE:
         print(f"  FAIL  setup: {install.name} has not been set up on this computer")
-        print("        you: run `tether setup`")
+        print("        you: run `bin/tether setup` from the tether plugin folder")
         return 1
     print(f"tether doctor: {state['mode']} setup in {install.config_dir}")
     failures = 0
@@ -57,7 +59,7 @@ def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -
         except SetupError as error:
             failures += 1
             print(f"  FAIL  {name}: {error}")
-            print(f"        you: {error.you or 'run `tether setup` again'}")
+            print(f"        you: {error.you or 'run setup again'}")
     print("Everything works." if failures == 0 else f"{failures} check(s) failed.")
     return 1 if failures else 0
 
@@ -118,7 +120,7 @@ def check_web_facts() -> str:
     if not path.is_file():
         raise SetupError(
             f"scout's web_facts.py is not at {path}",
-            you="install the scout plugin and run `scout setup`, then rerun",
+            you="install the scout plugin and run `scout setup`, then run this again",
         )
     return str(path)
 
@@ -160,25 +162,69 @@ def _check_settings(install: Install, role: str) -> str:
         paths.append(install.config_dir / "devices.toml")
     for path in paths:
         if not path.is_file():
-            raise SetupError(f"{path} is missing", you="run `tether setup` again")
+            raise SetupError(f"{path} is missing", you="run setup again")
         mode = stat.S_IMODE(path.stat().st_mode)
         if mode != PRIVATE_FILE_MODE:
             raise SetupError(
                 f"{path} has mode {mode:o}; only you should be able to read it",
                 you=f"run `chmod 600 {path}`",
             )
+    if role == "hub":
+        _check_devices(install.config_dir / "devices.toml")
     return ", ".join(path.name for path in paths)
+
+
+def _check_devices(path: Path) -> None:
+    """The hub reads this file on every call, so one typo there stops every search."""
+    try:
+        load_devices(path)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise SetupError(
+            f"{path} cannot be read ({type(error).__name__}: {error})",
+            you="correct that file; every device needs a [name] line and a service_token",
+        ) from None
 
 
 def _check_service(install: Install, role: str) -> str:
     unit = install.unit(role)
+    if not install.unit_path(role).is_file():  # e.g. setup stopped with cloudflared taken down
+        raise SetupError("the service is not there", you="run setup again")
     if not is_active(unit):
         raise SetupError(
             "the service is not running",
             you=f"run `systemctl --user restart {unit}`; if it stops again, read"
             f" `journalctl --user -u {unit} -n 50`",
         )
+    if role == "nexus" and _is_behind(install, role):
+        raise SetupError(
+            "the service started before the scout or tether code installed now",
+            you="run setup again to restart it",
+        )
     return "running"
+
+
+def _is_behind(install: Install, role: str) -> bool:
+    """Whether what setup last started this service with differs from what is here now."""
+    state = install.read_state()
+    wanted = service_fingerprint(
+        role,
+        install.unit_path(role).read_text(),
+        install.env_path(role).read_text() if install.env_path(role).is_file() else "",
+        state.get("installed_source", ""),
+    )
+    return state.get("running", {}).get(install.unit(role)) != wanted
+
+
+def service_fingerprint(role: str, unit_text: str, settings: str, installed_source: str) -> str:
+    """Changes when a service has to be restarted to take something in."""
+    scout_code = ""
+    if role == "nexus":  # it loads scout's search code once, when it starts
+        web_facts = web_search_module.DEFAULT_WEB_FACTS_PATH
+        for path in (web_facts, web_facts.parent.parent / "gate/web_gate.py"):
+            if path.is_file():
+                scout_code += path.read_text()
+    content = f"{unit_text}{settings}{installed_source}{scout_code}"
+    return hashlib.sha256(content.encode()).hexdigest()
 
 
 def nexus_url(install: Install) -> str:
@@ -223,11 +269,11 @@ def check_nexus_link(install: Install) -> str:
         raise SetupError(
             f"the hub cannot use nexus at {url} ({type(error).__name__})",
             you="check that the home computer is on and on Tailscale; if its pairing line"
-            f" changed, delete {install.env_path('hub')} here, run `tether setup` and paste"
+            f" changed, delete {install.env_path('hub')} here, run setup again and paste"
             " the new one",
         ) from None
     if "web_search" not in tools:
-        raise SetupError("nexus does not offer web_search", you="run `tether setup` on it")
+        raise SetupError("nexus does not offer web_search", you="run setup again on it")
     return "nexus accepts the hub and offers web_search"
 
 
@@ -243,7 +289,7 @@ def _check_serve(install: Install) -> str:
     under = "" if is_named or not found else " under an old name of this computer"
     raise SetupError(
         f"tailscale serve port {port} forwards to {found or 'nothing'}{under}",
-        you="run `tether setup` again"
+        you="run setup again"
         if is_ours or not found
         else f"turn that entry off yourself: `tailscale serve --http={port} off`",
     )
@@ -263,7 +309,7 @@ def _check_tailnet_door(install: Install, state: dict) -> str:
         raise SetupError(
             f"this computer is signed in to Tailscale as {tailnet.login or 'a tagged device'},"
             f" but the owner is {state.get('owner')}",
-            you="run `tether setup --email` with the login you use now",
+            you="run setup again with `--email` and the login you use now",
         )
     url = f"http://{host}/mcp"
     try:
@@ -274,7 +320,7 @@ def _check_tailnet_door(install: Install, state: dict) -> str:
             you="check that MagicDNS is on here: `tailscale set --accept-dns=true`",
         ) from None
     if "web_search" not in tools:
-        raise SetupError(f"{url} does not offer web_search", you="run `tether setup` again")
+        raise SetupError(f"{url} does not offer web_search", you="run setup again")
     return f"{url} lets you in and offers web_search"
 
 
@@ -282,7 +328,7 @@ def _check_published(state: dict, transport: httpx.BaseTransport | None) -> str:
     if not state.get("hostname"):
         raise SetupError(
             "the hub was never published on Cloudflare",
-            you="run `tether setup` again with CLOUDFLARE_API_TOKEN set",
+            you="run setup again with CLOUDFLARE_API_TOKEN set",
         )
     return check_public_door(state["hostname"], transport)
 
@@ -296,7 +342,7 @@ def check_public_door(hostname: str, transport: httpx.BaseTransport | None = Non
     if status == 0:
         raise SetupError(
             f"{url} does not answer ({detail})",
-            you="a new DNS name takes a few minutes; then run `tether doctor` again",
+            you="a new DNS name takes a few minutes; then check again",
         )
     if status in TUNNEL_DOWN_STATUSES:
         raise SetupError(
@@ -306,9 +352,9 @@ def check_public_door(hostname: str, transport: httpx.BaseTransport | None = Non
     if status < 300:
         raise SetupError(
             f"{url} answers without any sign-in",
-            you="stop the cloudflared service, then rerun `tether setup` with an API token",
+            you="stop the cloudflared service, then run setup again with an API token",
         )
     raise SetupError(
         f"{url} answers {status}, not Cloudflare Access's sign-in request",
-        you="rerun `tether setup` with CLOUDFLARE_API_TOKEN set, to repair the Access app",
+        you="run setup again with CLOUDFLARE_API_TOKEN set, to repair the Access app",
     )

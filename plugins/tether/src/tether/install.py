@@ -183,10 +183,15 @@ class Install:
         return foreign
 
 
+def is_written(path: Path, content: str) -> bool:
+    """Whether the file holds exactly this and only its owner can read it."""
+    is_private = path.is_file() and path.stat().st_mode & 0o777 == PRIVATE_FILE_MODE
+    return is_private and path.read_text() == content
+
+
 def write_private_file(path: Path, content: str) -> None:
     """Writes a file only its owner can read, whole or not at all; an equal one is left alone."""
-    is_private = path.is_file() and path.stat().st_mode & 0o777 == PRIVATE_FILE_MODE
-    if is_private and path.read_text() == content:
+    if is_written(path, content):
         return
     path.parent.mkdir(mode=PRIVATE_FOLDER_MODE, parents=True, exist_ok=True)
     handle, temporary_name = tempfile.mkstemp(dir=path.parent, prefix=TEMPORARY_PREFIX)
