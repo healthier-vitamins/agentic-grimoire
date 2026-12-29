@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tether.answers import PAIRING, Answers
 from tether.install import MARKER, ROLES_BY_MODE, Install
-from tether.tailscale import Tailnet, resolve_address
+from tether.tailscale import Tailnet, own_host, resolve_address
 
 __all__ = ["settings_files"]
 
@@ -77,7 +77,7 @@ def _hub_settings(
     }
     if answers.mode == "tailscale":
         assert tailnet is not None
-        host = f"{tailnet.dns_name}:{install.serve_port}"
+        host = own_host(tailnet.dns_name, install.serve_port)
         return settings | {"TETHER_TAILSCALE_HOST": host}
     state = install.read_state()
     return settings | {

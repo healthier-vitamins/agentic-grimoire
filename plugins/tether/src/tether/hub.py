@@ -161,7 +161,9 @@ class Hub:
         if [host.casefold() for host in hosts] != [self.config.tailscale_host.casefold()]:
             raise AccessDenied("the Host header is not this machine's tailnet name")
         logins = [value for name, value in headers if name == b"tailscale-user-login"]
-        if [_header_text(login) for login in logins] != [self.config.owner_email]:
+        # letter case does not count, as with a Cloudflare sign-in
+        named = [_header_text(login).casefold() for login in logins]
+        if named != [self.config.owner_email.casefold()]:
             raise AccessDenied("only the owner's Tailscale login may use /mcp")
         return OWNER
 

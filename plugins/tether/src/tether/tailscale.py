@@ -12,6 +12,7 @@ from tether.install import SetupError
 
 __all__ = [
     "Tailnet",
+    "own_host",
     "read_tailnet",
     "resolve_address",
     "serve_off",
@@ -71,6 +72,15 @@ def resolve_address(name_or_address: str) -> str:
             you="run `tailscale status` and give the server's name or 100.x address",
         )
     return lines[0]
+
+
+def own_host(dns_name: str, port: int) -> str:
+    """The Host header a caller sends to this `tailscale serve` port; http leaves out 80.
+
+    >>> own_host("box.tail1234.ts.net", 8099), own_host("box.tail1234.ts.net", 80)
+    ('box.tail1234.ts.net:8099', 'box.tail1234.ts.net')
+    """
+    return dns_name if port == 80 else f"{dns_name}:{port}"
 
 
 def serve_target(port: int, dns_name: str) -> tuple[str, bool]:
@@ -134,7 +144,7 @@ def serve_on(port: int, target: str) -> None:
     if "denied" in output.lower():
         raise SetupError(
             "this user may not change `tailscale serve`",
-            you="run `sudo tailscale set --operator=$USER` once, then rerun `tether setup`",
+            you="run `sudo tailscale set --operator=$USER` once, then run the same command again",
         )
     raise SetupError(f"`tailscale serve` failed: {output}")
 

@@ -17,7 +17,7 @@ from tether import web_search as web_search_module
 from tether.host import is_active, is_lingering
 from tether.install import ROLES_BY_MODE, Install, SetupError
 from tether.probes import http_answer, list_tools
-from tether.tailscale import Tailnet, read_tailnet, serve_target
+from tether.tailscale import Tailnet, own_host, read_tailnet, serve_target
 
 __all__ = [
     "check_hub",
@@ -253,13 +253,13 @@ def _check_tailnet_door(install: Install, state: dict) -> str:
     """Signs in the way the owner's other devices do, and lists the tools. No search."""
     host = install.read_env("hub").get("TETHER_TAILSCALE_HOST", "")
     tailnet = read_tailnet()
-    own_host = f"{tailnet.dns_name}:{install.serve_port}"
-    if host != own_host:
+    wanted = own_host(tailnet.dns_name, install.serve_port)
+    if host != wanted:
         raise SetupError(
-            f"the hub expects the name {host}, but this computer is now {own_host}",
-            you="run `tether setup` again",
+            f"the hub expects the name {host}, but this computer is now {wanted}",
+            you="run setup again",
         )
-    if tailnet.login != state.get("owner"):
+    if tailnet.login.casefold() != state.get("owner", "").casefold():
         raise SetupError(
             f"this computer is signed in to Tailscale as {tailnet.login or 'a tagged device'},"
             f" but the owner is {state.get('owner')}",

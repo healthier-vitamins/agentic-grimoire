@@ -62,8 +62,14 @@ def collect_answers(arguments: argparse.Namespace, install: Install) -> Answers:
     owner, hostname, server, pairing = "", "", "", ""
     if mode == "tailscale":
         saved_login = state.get("owner") if state.get("mode") == mode else ""
-        owner = arguments.email or saved_login or check_tailnet(mode).login
+        login = check_tailnet(mode).login
+        owner = arguments.email or saved_login or login
         _require(LOGIN.fullmatch(owner), f"{owner!r} is not a Tailscale login", "--email")
+        if owner.casefold() != login.casefold():  # the test search signs in as this computer
+            raise SetupError(
+                f"{owner} may not be the owner: this computer is signed in to Tailscale as {login}",
+                you=f"run the same command with --email {login}",
+            )
     if "cloudflared" in ROLES_BY_MODE[mode]:
         hostname = arguments.hostname or state.get("hostname") or ""
         hostname = hostname or ask("Hostname for the hub, e.g. hub.example.com", "--hostname")
