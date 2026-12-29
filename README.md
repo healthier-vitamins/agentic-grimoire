@@ -225,7 +225,7 @@ updates. Rerun `scout setup` after changing one: it recreates any container whos
 | File | What it sets |
 |---|---|
 | `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). |
-| `~/.config/scout/stack.env` | Container settings: `SCOUT_TZ` (the time zone Chrome reports), `SCOUT_NEKO_BASE` (the Neko Google Chrome image), `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` (set both to a LAN or Tailscale address to watch Neko from another device). |
+| `~/.config/scout/stack.env` | Container settings: `SCOUT_TZ` (the time zone Chrome reports), `SCOUT_NEKO_BASE` (the Neko Google Chrome image), `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` (where Neko's video goes; see "Watching from another device" below). |
 | `~/.config/scout/neko.env` | The Neko viewer's passwords, generated. Log in with any name and the admin password. |
 | `~/.config/scout/searxng/settings.yml` | SearXNG's engines, with a secret key generated for this machine. The SearXNG container takes ownership of this file when it starts, so edit it with `sudo` on Linux. |
 | `~/.config/crawl4ai/.llm.env` | Crawl4AI's API token, generated. Setup also stores it in Claude's and Codex's MCP settings, since Crawl4AI's MCP endpoint refuses calls without it. |
@@ -233,10 +233,25 @@ updates. Rerun `scout setup` after changing one: it recreates any container whos
 | `~/.config/web-gate/neko-sites.txt` | Sites that block automated readers, opened only in Neko. The gate adds a site when it sees a challenge. |
 | `~/.config/scout/signin.local.toml` | Your own sign-in sites, such as a school or work portal. Never shipped; see [the sign-in README](plugins/scout/signin/README.md). |
 
-**Ports** are fixed, all on `127.0.0.1`: SearXNG 8888, Crawl4AI 11235, Neko viewer 8090, Chrome
-DevTools 9222, Neko video 59000 (UDP and TCP). The DevTools port has no password, like any Chrome
+**Ports** are fixed: SearXNG 8888, Crawl4AI 11235, Neko viewer 8090, Chrome DevTools 9222, Neko
+video 59000 (UDP and TCP). All are on `127.0.0.1`, except that the video port moves to
+`SCOUT_NEKO_BIND_IP` when you set it. The DevTools port has no password, like any Chrome
 debugging port: any program running as any user on this computer can drive Neko's signed-in Chrome
 through it. Use scout on a computer only you use.
+
+**Watching from another device.** The viewer is a page on port 8090 and a video stream on port
+59000, and both have to reach you.
+
+1. In `stack.env`, set `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` to this computer's Tailscale or
+   LAN address, then rerun `scout setup`. This moves the video only.
+2. Make the page reachable. It stays on `127.0.0.1:8090`.
+   - Tailscale: run `tailscale serve --bg --tcp 8090 tcp://127.0.0.1:8090` here, and set
+     `[neko] viewer_url` in `config.toml` to `http://<the Tailscale address>:8090`.
+   - LAN: from the other device, run `ssh -L 8090:127.0.0.1:8090 <you>@<this computer>` and open
+     `http://localhost:8090` there.
+
+Anyone who can open the page and has its password can use your signed-in browser. If Neko is down
+after a reboot, the address may not have been up when Docker started: run `scout setup` again.
 
 **Comparison.** `web-facts` runs your search and, when the `claude` or `codex` command is logged
 in, their own searches at the same time, then prints which found what. Each query costs about

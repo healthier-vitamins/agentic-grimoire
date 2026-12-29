@@ -29,8 +29,8 @@ call `python3` directly. Without 3.11, a hook lets the call through ungated, and
 
 ## On a Mac
 
-- **Docker.** OrbStack or Docker Desktop. Nothing uses host networking, and every port is
-  published on `127.0.0.1`, which Docker on a Mac needs.
+- **Docker.** OrbStack or Docker Desktop. Nothing uses host networking, which Docker on a Mac
+  needs, and every port is published on `127.0.0.1` unless you move Neko's video port.
 - **Neko.** The Google Chrome image has an Apple-chip build, so Neko builds natively. Docker on a
   Mac passes no GPU through, so Chrome renders in software.
 - **Chrome's DevTools port** listens only inside the container, so `socat` in the Neko image

@@ -1,8 +1,8 @@
 # Scout's local web stack: SearXNG (search), Crawl4AI (read pages), Neko (a browser you can
 # watch and sign in to). `scout setup` writes ~/.config/scout/stack.env and starts it:
 #   docker compose --project-name scout --env-file ~/.config/scout/stack.env -f <this file> up -d --build
-# Every port binds to 127.0.0.1, and nothing uses host networking, so the same file runs on
-# Linux and on Docker Desktop or OrbStack on a Mac.
+# Every port binds to 127.0.0.1 (Neko's video port moves with SCOUT_NEKO_BIND_IP), and nothing
+# uses host networking, so the same file runs on Linux and on Docker Desktop or OrbStack on a Mac.
 name: scout
 
 services:
@@ -35,6 +35,7 @@ services:
     # reach it.
     networks: [neko]
     ports:
+      # The viewer page stays here; the README says how to reach it from another device.
       - 127.0.0.1:8090:8080
       # Chrome's DevTools port, forwarded by socat inside the container (see neko/Dockerfile).
       - 127.0.0.1:9222:9223
@@ -48,8 +49,9 @@ services:
       NEKO_WEBRTC_UDPMUX: 59000
       NEKO_WEBRTC_TCPMUX: 59000
       NEKO_WEBRTC_ICELITE: 1
-      # The address the viewer's browser reaches the stream on: 127.0.0.1 for this machine,
+      # The address the viewer's browser reaches the video stream on: 127.0.0.1 for this machine,
       # or a LAN or Tailscale address (set SCOUT_NEKO_BIND_IP to the same) to watch from elsewhere.
+      # This moves the video only, not the viewer page on 8090.
       NEKO_WEBRTC_NAT1TO1: ${SCOUT_NEKO_IP:-127.0.0.1}
     volumes:
       - neko-profile:/home/neko/chrome-profile
