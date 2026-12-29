@@ -89,11 +89,49 @@ def test_the_first_version_needs_no_research(run_folder):
     assert check_round.round_problems(run_folder) == []
 
 
-def test_a_codex_review_is_owed_until_it_is_done():
-    owes = "t\tround 1\tcodex owes A: grade\tw\te\tresets 18:00"
-    done = "t\tround 2\tcodex done A: grade\tw\te\t8 of 10"
-    assert check_round.reviews_codex_owes(check_round.read_log(owes)) == {"a": "resets 18:00"}
-    assert check_round.reviews_codex_owes(check_round.read_log(owes + "\n" + done)) == {}
+CODEX_OWES = "t\tround 1\tcodex owes A: grade\tw\te\tresets 18:00\n"
+CODEX_DONE = "t\tround 1\tcodex done A: grade\tw\te\t8 of 10\n"
+
+
+def check_with_codex_grading(run_folder, line, more_log=""):
+    write(run_folder, "decisions.tsv", "\n".join(LOG) + "\n" + more_log)
+    write(run_folder, "RUN.md", NOTES.replace("- Questions", line + "- Questions"))
+    return run_script("check_round.py", str(run_folder))
+
+
+@pytest.mark.parametrize("line, is_mentioned", [
+    ("", False),
+    ("- Codex grading:\n", False),
+    ("- Codex grading: off\n", False),
+    ("- Codex grading: on\n", True),
+    ("- Codex grading: on for round 1\n", True),
+    ("- Codex grading: on for round 2\n", True),
+])
+def test_an_owed_codex_review_is_mentioned_only_while_the_setting_covers_it(run_folder, line, is_mentioned):
+    result = check_with_codex_grading(run_folder, line, CODEX_OWES)
+    assert (result.returncode, "Codex still owes" in result.stdout) == (0, is_mentioned)
+    assert "Codex still owes" not in check_with_codex_grading(run_folder, line, CODEX_OWES + CODEX_DONE).stdout
+
+
+@pytest.mark.parametrize("setting, more_log, expected", [
+    ("on for round 2", "", None),
+    ("on for round 1", "", "set it to off"),
+    ("on for round 0", "", "set it to off"),
+    ("on for round 1", CODEX_OWES, None),
+    ("on for round 1", CODEX_OWES + CODEX_DONE, "set it to off"),
+    ("on for this round", "", "must say off, on"),
+])
+def test_one_round_of_codex_grading_expires_when_nothing_is_owed(run_folder, setting, more_log, expected):
+    result = check_with_codex_grading(run_folder, f"- Codex grading: {setting}\n", more_log)
+    assert result.returncode == (1 if expected else 0)
+    assert (expected or "ok") in result.stdout
+
+
+def test_one_round_of_codex_grading_lasts_while_the_round_is_incomplete(run_folder):
+    (run_folder / "reports/round1.md").unlink()
+    result = check_with_codex_grading(run_folder, "- Codex grading: on for round 1\n")
+    assert "no progress report" in result.stdout
+    assert "set it to off" not in result.stdout
 
 
 def run_script(*arguments, stdin=""):

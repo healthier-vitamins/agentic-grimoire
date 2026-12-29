@@ -9,7 +9,7 @@ Crucible has two uses, and one run can combine them. In both, this chat plans an
 - **Solve**: the loop below.
 - **Coordinate**: run several Claude Code sessions for the user and bring everything back here. Follow [`references/sessions.md`](references/sessions.md).
 
-The goal of the loop: solve a problem that **the user does not know how to solve either**. They bring the goal. Claude, Codex, their own web search and poteto-mode find the answer together, by building versions, judging them, and searching for a better way until one works.
+The goal of the loop: solve a problem that **the user does not know how to solve either**. They bring the goal. Claude and its workers find the answer, by building versions, judging them, and searching the web for a better way until one works.
 
 ```
 check tether → size the problem ─ small ──────────────→ build the first version → evaluate it
@@ -55,6 +55,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
 - **Baseline**: the best version so far and its score. Each kept candidate becomes the new baseline.
 - **Candidate**: one proposed solution. It ends *kept* or *dropped*.
 - **Fresh cases**: test cases no candidate has been tuned on. Once a fix is built against a case, that case is spent.
+- **Codex grading**: Codex judges beside Claude in step 12. `off` until the user asks, in any words, then `on` until they turn it off. For one round, or when their words could mean either (say so in one line), `on for round <N>`: the current round, or the next if this one is graded, plus any review still owed. Then back to `off`. While off, no Codex review is run, owed or reported missing.
 - **Home search**: the `web_search` tool of the user's **tether** connector. One call runs Google, Claude's search and Codex's search on their home computer and returns all three together. It works only while that computer is on.
 
 ## Phase 1: Check tether, size the problem, agree the plan
@@ -96,6 +97,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
      - Round: <number>
      - Next: <the next action>
      - Rules: <what the plan and the user's later answers require every round>
+     - Codex grading: <off, on, or on for round 3>
      - Questions: <Q7 title (default in use), Q8 title (go ahead 2026-03-14 15:40), Q9 title (blocking), or none>
      ```
 
@@ -121,7 +123,7 @@ Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`. While the late
    Done when: all three hold, `python3 <scripts>/check_sources.py <file>` passes for each research file, and you have opened the source behind the leading solution yourself.
 10. **Write the bet.** For each candidate, log the sources it came from, what it should change, and the result that would drop it. Compare it with every dropped candidate by how it works, whatever its name: one that works the same way needs new evidence, named in the bet. Done when: this is logged before the prototype runs.
 11. **Prototype several.** Build a working version of two or more competing candidates, in separate folders or worktrees. While three or more wait for a score, score them before building another. Done when: each one runs on real input.
-12. **Evaluate with Claude and Codex.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first. When a test is blocked, run a smaller one that can give a score now. For a timed test, log the machine's load at the start and end, and keep other heavy work off the machine until it ends, other chats' included. Where judgement is needed, Claude and Codex each grade without seeing the other's answers or which candidate is which. When Codex is missing, Claude grades alone and the log says so. When it is out of quota, Claude's grade stands for now: log `codex owes <name>:` with the reset time in the result cell, schedule a wake for that time, run the review then, and log `codex done <name>:`. Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or asked as a [question](#questions).
+12. **Evaluate.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first. When a test is blocked, run a smaller one that can give a score now. For a timed test, log the machine's load at the start and end, and keep other heavy work off the machine until it ends, other chats' included. Where judgement is needed, a Claude worker that built none of the candidates grades them without knowing which is which. When [Codex grading](#vocabulary) covers this round, Codex grades too, neither seeing the other's answers. If Codex is missing, log it. If it is out of quota, Claude's grade stands for now: log `codex owes <name>:` with the reset time in the result cell, schedule a wake for then, run the review, and log `codex done <name>:`. Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or asked as a [question](#questions).
 13. **Keep or drop, and log it.** Keep a candidate only when it beats the baseline by more than the spread of repeated runs and makes nothing else worse, then confirm it on fresh cases and a larger set, leaving out any case that also appears in its own code or data. A score belongs to the exact version it was measured on: when what you keep differs from that, such as after dropping one of several combined changes, score it again before its number becomes the baseline. Log the reason either way, so no later round repeats a dropped one. Done when: every candidate is kept or dropped in the log, `RUN.md` is current, and the user has the [progress report](#progress-report) with every open question.
 
 Then start the next round straight away, while the questions wait for answers.

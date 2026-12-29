@@ -11,6 +11,9 @@ What it reads in decisions.tsv, where <N> is the round and <name> the candidate:
   phase "round <N>", decision "kept <name>: ..." or "dropped <name>: ...", result with the score
   decision "codex owes <name>: ..." and later "codex done <name>: ..."
 
+What it reads in RUN.md about Codex grading: "off", "on" or "on for round <N>". No line means off.
+One round covers round <N> and any review still owed by then. After that the line must say off.
+
 Round 0 is the first version, built from what the models know, so it needs no web research.
 """
 import re
@@ -111,10 +114,53 @@ def notes_problems(run_folder, last_round):
     return found
 
 
-def reviews_codex_owes(records):
+def codex_grading(run_folder):
+    """Return the setting in the top block of RUN.md, "off" when it is not there."""
+    notes_file = run_folder / "RUN.md"
+    if not notes_file.is_file():
+        return "off"
+    notes = run_link.opening_block(notes_file.read_text(encoding="utf-8"))
+    line = re.search(r"^- Codex grading:[ \t]*(\S.*)$", notes, re.M)
+    return line.group(1).strip().lower() if line else "off"
+
+
+def codex_grading_problems(setting, records, last_round, last_round_is_complete):
+    if setting in ("off", "on"):
+        return []
+    one_round = re.fullmatch(r"on for round (\d+)", setting)
+    if not one_round:
+        return [f"Codex grading in RUN.md says '{setting}', it must say off, on, or on for round <N>"]
+    covered_round = int(one_round.group(1))
+    is_closed = covered_round < last_round or (covered_round == last_round and last_round_is_complete)
+    if not is_closed or reviews_codex_owes(records, setting):
+        return []
+    return [f"Codex grading was on for round {covered_round} only, and that round is closed: set it to off"]
+
+
+def codex_grading_covers(setting, round_number):
+    """Tell whether a review owed from this round still counts.
+
+    One round also covers earlier rounds, so a new request does not hide a review still owed.
+
+    >>> [codex_grading_covers("on for round 3", number) for number in (1, 3, 4)]
+    [True, True, False]
+    """
+    one_round = re.fullmatch(r"on for round (\d+)", setting)
+    return setting == "on" or (one_round is not None and round_number <= int(one_round.group(1)))
+
+
+def reviews_codex_owes(records, setting):
+    """Return the reviews still owed from the rounds the setting covers.
+
+    >>> records = [{"round": 1, "verb": "codex owes", "name": "a", "result": "resets 18:00"}]
+    >>> reviews_codex_owes(records, "on for round 1")
+    {'a': 'resets 18:00'}
+    >>> reviews_codex_owes(records, "off")
+    {}
+    """
     owed = {}
     for record in records:
-        if record["verb"] == "codex owes":
+        if record["verb"] == "codex owes" and codex_grading_covers(setting, record["round"]):
             owed[record["name"]] = record["result"]
         if record["verb"] == "codex done":
             owed.pop(record["name"], None)
@@ -135,6 +181,7 @@ def round_problems(run_folder):
         found += research_problems(run_folder, last_round)
     found += report_problems(run_folder, last_round)
     found += notes_problems(run_folder, last_round)
+    found += codex_grading_problems(codex_grading(run_folder), records, last_round, last_round_is_complete=not found)
     return found
 
 
@@ -150,7 +197,7 @@ def main(run_folder):
         print(f"  - {problem}")
     if (run_folder / "decisions.tsv").is_file():
         records = read_log((run_folder / "decisions.tsv").read_text(encoding="utf-8"))
-        for name, reset in reviews_codex_owes(records).items():
+        for name, reset in reviews_codex_owes(records, codex_grading(run_folder)).items():
             print(f"  note: Codex still owes a review of '{name}' ({reset}). Run it now if its quota is back.")
     return 1 if found else 0
 

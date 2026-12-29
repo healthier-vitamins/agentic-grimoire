@@ -22,7 +22,7 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 
 ## Grading workers also get
 
-- Everything the graded thing was given. Two graders can agree and both be wrong because the same input was missing from both packs.
+- Everything the graded thing was given. A grader missing an input can be wrong without knowing it, and two can agree and both be wrong.
 - Shuffled items with no hint of which candidate made them.
 
 ## When a worker runs on Codex
@@ -30,4 +30,4 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 - Run `codex exec` with input closed (`< /dev/null`). With input open it waits forever.
 - Its own web search is for when home search is down. Mark those sources `Codex direct`.
 - Stop a run whose log has not grown for 10 minutes.
-- At its usage limit, reviews wait for the reset as step 12 of the skill says. A Claude worker takes any other job, and the log says so.
+- At its usage limit, a review it owes waits for the reset as step 12 of the skill says. A Claude worker takes any other job, and the log says so.

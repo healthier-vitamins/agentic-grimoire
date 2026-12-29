@@ -9,7 +9,7 @@ A review of the run so far, for the user to judge how it was solved. It blames c
    - **Web research**: sources that led to a kept candidate, sources we accepted that did not help, and sources we rejected, each with its link and the reason
    - **What worked, and what did not**: each with its cause
    - **Mistakes and lost time**: outages, wrong grades, broken tests and repeated work, each traced to its first cause, with the change that would prevent it
-   - **Still unproven**: claims that failed step 1, or that rest on few cases or one grader
+   - **Still unproven**: claims that failed step 1, or that rest on few cases
    - **Next**: the strongest idea not tried yet, and what would make you stop
 
    Done when: every number and link traces to a file in the run folder.
