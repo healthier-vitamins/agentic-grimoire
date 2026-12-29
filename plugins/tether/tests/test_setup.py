@@ -6,15 +6,19 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
 import httpx
 import pytest
 
 from tether import answers, probes, setup_flow
+from tether.doctor import service_fingerprint
 from tether.host import is_active, is_holding
-from tether.install import SetupError
+from tether.install import Install, SetupError
 
 from .conftest import free_port
 from .fake_cloudflare import ACCOUNT, HOSTNAME, TOKEN, TUNNEL_TOKEN, ZONE, FakeCloudflare
@@ -23,6 +27,7 @@ from .machine import SEARCH_RESULT, Machine, tailnet_status
 TAILSCALE = ("--mode", "tailscale")
 CLOUDFLARE = ("--mode", "cloudflare", "--hostname", HOSTNAME, "--email", "owner@example.com")
 PAIRING = "tether-pair:127.0.0.2:8765:" + "s" * 32
+TETHER = str(Path(sys.executable).with_name("tether"))
 
 
 @pytest.fixture
@@ -347,7 +352,7 @@ def test_doctor_names_the_fix_for_each_fault(machine, capsys):
     machine.set_tailnet(tagged)
     expect("FAIL  Tailscale", "tagged")
     machine.set_tailnet(tailnet_status("127.0.0.1", dns_name="renamed"))
-    expect("FAIL  front door", "run setup again")
+    expect("FAIL  tailscale serve", "under an old name", "run setup again")
     machine.set_tailnet(tailnet_status("127.0.0.1", login="other@example.com"))
     expect("FAIL  front door", "run setup again with `--email`")
     machine.set_tailnet(tailnet_status("127.0.0.1"))
@@ -357,7 +362,7 @@ def test_doctor_names_the_fix_for_each_fault(machine, capsys):
     hub_env.chmod(0o600)
 
     hub_env.write_text(good_env.replace("TETHER_NEXUS_SECRET=", "TETHER_NEXUS_SECRET=x"))
-    expect("FAIL  hub to nexus", "pairing")
+    expect("FAIL  tether-hub.service", "run setup again to restart it")
     hub_env.write_text(good_env)
 
     serve.write_text("{}")
@@ -977,13 +982,190 @@ def test_a_scout_update_restarts_nexus(machine, capsys, scout_file):
         code.write("# a newer scout\n")
 
     assert machine.doctor() == 1
-    assert "started before the scout or tether code" in capsys.readouterr().out
+    assert "the service was not started with" in capsys.readouterr().out
     before = len(machine.changes())
     _ok(machine, capsys)
 
     restarted = [line for line in machine.changes()[before:] if " restart " in line]
     assert restarted == ["systemctl --user restart tether-nexus.service"]
     assert machine.doctor() == 0, capsys.readouterr().out
+
+
+def test_a_hub_left_on_an_old_secret_is_found_and_restarted(machine, capsys):
+    _ok(machine, capsys, *TAILSCALE)
+    hub_env = machine.config / "hub.env"
+    good_env = hub_env.read_text()
+    hub_env.write_text(good_env.replace("TETHER_NEXUS_SECRET=", "TETHER_NEXUS_SECRET=x"))
+    _fake_systemctl("restart", "tether-hub.service")  # the hub now holds the wrong secret
+    hub_env.unlink()
+
+    _ok(machine, capsys)
+
+    url = f"http://localhost:{machine.ports['SERVE']}/mcp"
+    assert SEARCH_RESULT in probes.web_search(url, "kopi")
+    assert machine.doctor() == 0, capsys.readouterr().out
+
+
+@pytest.mark.parametrize("keeps_its_time", [False, True], ids=["rewritten", "copied back"])
+def test_doctor_sees_that_the_running_hub_loaded_other_settings(machine, capsys, keeps_its_time):
+    _ok(machine, capsys, *TAILSCALE)
+    hub_env = machine.config / "hub.env"
+    good_env, written = hub_env.read_text(), hub_env.stat().st_mtime_ns
+    hub_env.write_text(good_env.replace("TETHER_NEXUS_SECRET=", "TETHER_NEXUS_SECRET=x"))
+    _fake_systemctl("restart", "tether-hub.service")
+    hub_env.write_text(good_env)
+    if keeps_its_time:
+        os.utime(hub_env, ns=(written, written))  # as `cp -p` from a backup does
+
+    assert machine.doctor() == 1
+    assert "FAIL  tether-hub.service" in capsys.readouterr().out
+    _ok(machine, capsys)
+    assert machine.doctor() == 0, capsys.readouterr().out
+
+
+def test_a_token_file_changed_after_the_tunnel_started_restarts_it(machine, cloud, capsys):
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    token = machine.config / "cloudflared.token"
+    later = time.time() + 60  # as if changed well after the tunnel's process started
+    os.utime(token, (later, later))
+
+    assert machine.doctor(cloud.transport) == 1
+    assert "FAIL  tether-cloudflared.service" in capsys.readouterr().out
+    before = len(machine.changes())
+    _ok(machine, capsys, transport=cloud.transport)
+    assert "systemctl --user restart tether-cloudflared.service" in machine.changes()[before:]
+    os.utime(token)  # out of the future, so the new process counts as started after it
+    assert machine.doctor(cloud.transport) == 0, capsys.readouterr().out
+
+
+def test_a_clock_stepped_back_leaves_a_healthy_install_healthy(machine, cloud, capsys, monkeypatch):
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    clock = time.time
+    monkeypatch.setattr(time, "time", lambda: clock() - 0.5)  # as time sync may do
+
+    assert machine.doctor(cloud.transport) == 0, capsys.readouterr().out
+
+
+def test_doctor_does_not_pass_a_hub_that_refuses_every_search(machine, cloud, capsys):
+    _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
+    devices = machine.config / "devices.toml"
+    devices.write_text(devices.read_text().replace('["web_search"]', "[]"))
+
+    assert machine.doctor(cloud.transport) == 1
+
+    output = capsys.readouterr().out
+    assert "FAIL  hub to nexus" in output and "devices.toml" in output, output
+
+
+@pytest.mark.parametrize("plan", [(), ("--plan",)], ids=["run", "plan"])
+def test_a_serve_port_another_program_listens_on_stops_setup_first(machine, capsys, plan):
+    with socket.socket() as taken:
+        taken.bind(("0.0.0.0", machine.ports["SERVE"]))
+        taken.listen()
+        files = machine.files()
+
+        assert machine.setup(*TAILSCALE, *plan) == 1
+
+    assert "TETHER_SETUP_SERVE_PORT" in capsys.readouterr().out
+    assert machine.files() == files and machine.changes() == []
+
+
+@pytest.mark.parametrize("flags", [TAILSCALE, CLOUDFLARE], ids=["tailscale", "cloudflare"])
+@pytest.mark.parametrize("plan", [(), ("--plan",)], ids=["run", "plan"])
+def test_one_port_for_hub_and_nexus_is_refused_before_any_change(
+    machine, cloud, capsys, flags, plan
+):
+    machine.ports["NEXUS"] = machine.ports["HUB"]
+    files = machine.files()
+
+    assert machine.setup(*flags, *plan, transport=cloud.transport) == 1
+
+    output = capsys.readouterr().out
+    assert "TETHER_SETUP_HUB_PORT" in output and "TETHER_SETUP_NEXUS_PORT" in output, output
+    assert machine.files() == files and machine.changes() == [] and cloud.requests == []
+
+
+@pytest.mark.parametrize("command", [("setup", "--plan"), ("doctor",)], ids=["setup", "doctor"])
+def test_a_damaged_state_file_is_named_with_what_to_do(machine, capsys, command):
+    _ok(machine, capsys, *TAILSCALE)
+    (machine.config / "setup.json").write_text('{"mode": "tail')
+    files = machine.files()
+
+    result = subprocess.run([TETHER, *command], capture_output=True, text=True, timeout=60)
+
+    printed = result.stdout + result.stderr
+    assert result.returncode == 1, printed
+    assert f"{machine.config / 'setup.json'} is there but cannot be read" in printed
+    assert "you:" in printed and machine.files() == files
+
+
+@pytest.mark.parametrize(
+    ("broken", "only_failure"),
+    [
+        ("hub stopped", "tether-hub.service"),
+        ("nexus stopped", "tether-nexus.service"),
+        ("hub.env gone", "hub settings"),
+        ("serve entry off", "tailscale serve"),
+        ("device list damaged", "hub settings"),
+    ],
+)
+def test_doctor_reports_the_cause_alone(machine, capsys, broken, only_failure):
+    _ok(machine, capsys, *TAILSCALE)
+    if broken == "hub stopped":
+        _fake_systemctl("disable", "tether-hub.service")
+    elif broken == "nexus stopped":
+        _fake_systemctl("disable", "tether-nexus.service")
+    elif broken == "hub.env gone":
+        (machine.config / "hub.env").unlink()
+    elif broken == "serve entry off":
+        (machine.state / "serve.json").write_text("{}")
+    else:
+        (machine.config / "devices.toml").write_text("[phone\n")
+
+    assert machine.doctor() == 1
+
+    output = capsys.readouterr().out
+    failures = re.findall(r"^  FAIL  ([^:]+):", output, re.MULTILINE)
+    assert failures == [only_failure], output
+
+
+def test_advice_about_nexus_fits_one_computer_and_names_its_service(machine, monkeypatch, capsys):
+    activate = machine.activate
+
+    def activate_under_another_name():
+        activate()
+        monkeypatch.setenv("TETHER_SETUP_NAME", "mine")
+
+    monkeypatch.setattr(machine, "activate", activate_under_another_name)
+    _ok(machine, capsys, *TAILSCALE)
+    _rotate_nexus_secret_only(machine, "mine")
+
+    assert machine.doctor() == 1
+    output = capsys.readouterr().out
+    assert "FAIL  hub to nexus" in output, output
+    assert "pairing" not in output and "home computer" not in output
+    assert "journalctl --user -u mine-nexus.service" in output
+    url = f"http://localhost:{machine.ports['SERVE']}/mcp"
+    with pytest.raises(RuntimeError, match="check mine-nexus.service on nexus"):
+        probes.web_search(url, "kopi")
+
+
+def _rotate_nexus_secret_only(machine: Machine, name: str) -> None:
+    """nexus restarts with a new secret that the hub was never given, and setup's record says so."""
+    unit = f"{name}-nexus.service"
+    nexus_env = machine.home / ".config" / name / "nexus.env"
+    settings = nexus_env.read_text()
+    nexus_env.write_text(settings.replace("TETHER_NEXUS_SECRET=", "TETHER_NEXUS_SECRET=x"))
+    _fake_systemctl("restart", unit)
+    install = Install.from_env()
+    url = f"http://127.0.0.1:{install.nexus_port}/mcp"
+    assert probes.wait_until(lambda: probes.http_answer(url)[0] == 401, 10)
+    state = install.read_state()
+    unit_text = install.unit_path("nexus").read_text()
+    fingerprint = service_fingerprint(
+        "nexus", unit_text, nexus_env.read_text(), state["installed_source"]
+    )
+    install.write_state(running=state["running"] | {unit: fingerprint})
 
 
 def test_doctor_names_a_broken_device_list_and_its_line(machine, capsys):

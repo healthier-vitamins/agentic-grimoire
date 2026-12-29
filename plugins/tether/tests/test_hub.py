@@ -3,6 +3,7 @@ import json
 import threading
 from dataclasses import replace
 
+import anyio
 import httpx
 import pytest
 
@@ -183,6 +184,38 @@ async def test_a_nexus_that_breaks_off_the_call_is_reported_with_the_reason(stac
         result = await session.call_tool("web_search", {"query": "q"})
     assert result.is_error
     assert "nexus broke off the call (Server returned an error response)" in text_of(result)
+
+
+async def test_a_search_the_caller_cancels_is_logged_as_cancelled(stack, access):
+    log = stack.config.data_dir / "calls.jsonl"
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        with anyio.move_on_after(0.3):
+            await session.call_tool("web_search", {"query": SLOW_QUERY})
+        for _ in range(100):  # the hub hears of the cancel a moment after the caller gives up
+            if log.is_file():
+                break
+            await asyncio.sleep(0.01)
+    assert [json.loads(line)["outcome"] for line in log.read_text().splitlines()] == ["cancelled"]
+
+
+async def test_control_characters_in_a_query_never_reach_nexus(stack, access):
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        cleaned = await session.call_tool("web_search", {"query": "kopi\x00near\x07 me\n\x1b"})
+        empty = await session.call_tool("web_search", {"query": "\x00\x01"})
+    assert text_of(cleaned) == "1. Result for kopi near me"
+    assert empty.is_error
+    assert stack.search.queries == ["kopi near me"]
+
+
+async def test_only_this_computer_may_ask_the_hub_to_try_nexus(stack):
+    secret = {"Authorization": f"Bearer {stack.config.nexus_secret}"}
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        assert (await client.get("/nexus-check", headers=secret)).status_code == 200
+        assert (await client.get("/nexus-check")).status_code == 401
+        wrong = {"Authorization": "Bearer guess"}
+        assert (await client.get("/nexus-check", headers=wrong)).status_code == 401
+        public = secret | {"Host": "hub.example.com"}
+        assert (await client.get("/nexus-check", headers=public)).status_code == 401
 
 
 @pytest.mark.parametrize("token", [b"\xff\xfe", b"a.\xff.c", b"not a token"])

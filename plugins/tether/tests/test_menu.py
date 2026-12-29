@@ -3,6 +3,7 @@
 import fcntl
 import os
 import select
+import struct
 import subprocess
 import sys
 import termios
@@ -29,8 +30,9 @@ def environment(tmp_path, monkeypatch) -> dict[str, str]:
 
 
 class Terminal:
-    def __init__(self, environment: dict[str, str]):
+    def __init__(self, environment: dict[str, str], columns: int = 100):
         self.master, slave = os.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
         self.process = subprocess.Popen(
             ["sh", "-c", REPORT, "sh", TETHER, "setup", "--plan"],
             stdin=slave,
@@ -81,6 +83,20 @@ def test_arrows_and_enter_pick_a_setup(environment):
 
     assert "(cloudflare," in seen and "exit=0" in seen, seen
     assert_terminal_restored(seen)
+
+
+def test_a_narrow_terminal_cuts_each_option_so_redraws_stay_in_place(environment):
+    for variable in ("COLUMNS", "LINES"):
+        environment.pop(variable, None)
+    terminal = Terminal(environment, columns=40)
+    terminal.wait_for("> Tailscale only")
+    terminal.type(DOWN + b"q")
+
+    seen = terminal.finish()
+
+    drawn = [line.rstrip("\r\n") for line in seen.split("\x1b[2K")[1:]]
+    options = [line.split("\r\n")[0] for line in drawn]
+    assert len(options) >= 8 and all(len(line) < 40 for line in options), options
 
 
 @pytest.mark.parametrize("keys", [b"q", b"\x03"], ids=["q", "ctrl-c"])
