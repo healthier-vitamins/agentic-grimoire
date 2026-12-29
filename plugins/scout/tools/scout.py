@@ -452,12 +452,21 @@ def crawl4ai_token():
 
 
 def registered_mcp(cli):
-    names = []
+    """The scout server names this CLI already has, each with what `mcp get` prints about it."""
+    entries = {}
+    # Codex masks env values, SearXNG's address among them, unless asked for JSON.
+    as_json = ["--json"] if cli == "codex" else []
     for name in MCP_SERVERS:
-        code, _ = run([cli, "mcp", "get", name], timeout=30)
+        code, output = run([cli, "mcp", "get", name, *as_json], timeout=30)
         if code == 0:
-            names.append(name)
-    return names
+            entries[name] = output
+    return entries
+
+
+def points_elsewhere(name, entry):
+    """Whether a registered server's `mcp get` text lacks the port scout's own would use."""
+    service = name if name in URLS else "cdp"  # the three neko-browser servers
+    return f":{urllib.parse.urlsplit(URLS[service]).port}" not in entry
 
 
 def check_mcp(cli):
@@ -466,9 +475,16 @@ def check_mcp(cli):
             return True, f"{cli} CLI not installed; nothing to register"
         present = registered_mcp(cli)
         missing = [name for name in MCP_SERVERS if name not in present]
-        return (not missing), (
+        detail = (
             "all five registered" if not missing else f"missing: {', '.join(missing)}"
         )
+        elsewhere = [name for name in present if points_elsewhere(name, present[name])]
+        if elsewhere:
+            detail += (
+                f"; {', '.join(elsewhere)} points elsewhere and is left as it is "
+                f"(for scout's, `{cli} mcp remove <name>`, then `scout setup`)"
+            )
+        return (not missing), detail
 
     return check
 
