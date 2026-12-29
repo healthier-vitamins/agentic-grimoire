@@ -86,6 +86,20 @@ Three more drive the real Neko (about 30 s, a few pages on example.com and Wikip
 ## Uninstall
 
 `claude plugin uninstall scout@agentic-grimoire` (and `codex plugin remove scout@agentic-grimoire`),
-then `docker compose --project-name scout down`, `claude mcp remove <name>` for searxng, crawl4ai
-and neko-browser 1 to 3, and delete `~/.claude/rules/scout-web-access.md` and the commands scout
-added to `~/.local/bin`. Your config in `~/.config/scout/`, the logs and the cache stay until you delete them.
+then:
+
+```bash
+docker compose --project-name scout down
+for server in searxng crawl4ai neko-browser neko-browser-2 neko-browser-3; do
+  claude mcp remove --scope user "$server"
+  codex mcp remove "$server"
+done
+rm -f ~/.claude/rules/scout-web-access.md ~/.codex/agents/web-researcher.toml ~/.local/share/scout/current
+rm -f ~/.local/bin/{scout,web-facts,condense-url,web-log-note,web-weekly-review,analyze-web-logs}
+```
+
+Two Docker volumes stay: `scout_searxng-cache`, and `scout_neko-profile`, which holds your site
+logins in Neko. Removing that one signs you out everywhere in Neko, so it is your choice:
+`docker volume rm scout_neko-profile`. Your config (`~/.config/scout`, `~/.config/crawl4ai`,
+`~/.config/web-gate`), the logs and the cache stay until you delete them. On Linux,
+`~/.config/scout/searxng` belongs to the SearXNG container's user, so deleting it takes `sudo`.
