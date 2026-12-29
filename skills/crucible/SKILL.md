@@ -22,8 +22,6 @@ check tether → size the problem ─ small ────────────
         └──────── log it ← keep, hold or drop ← evaluate ←──────┘
 ```
 
-**Every round brings in new knowledge from the web** before it builds again.
-
 ## What was typed
 
 - A problem or goal → start at Phase 1. With `until 20% of Claude is left by 12pm`, or any deadline, read [`references/deadline.md`](references/deadline.md) first.
@@ -114,7 +112,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
 
 ## Phase 3: The loop
 
-Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`. While the whole misses the pass mark, run another round: steps 8 to 13, in order.
+Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`; where it differs, this file wins. While the whole misses the pass mark, run another round: steps 8 to 13, in order.
 
 8. **Check the last round.** Run `python3 <scripts>/check_round.py <run folder>` and do the work it says is missing until it prints `ok`. Run the search check, and check the [ending](#ending). Done when: the check printed `ok`, and `RUN.md` names the biggest gap between the baseline and the pass mark, with its likely cause.
 9. **Search the web until there is enough to build on.** Send research workers at the gap from different angles, all using home search. Turn what is still unknown into the next queries, and search again. There is **enough** when all of these hold:
@@ -157,7 +155,7 @@ The loop ends when the pass mark is met on fresh cases, when the user stops it, 
 
 ## Skills the user adds
 
-A skill the user names with Crucible **does the step it was made for, in every round**, and Crucible keeps the loop: `sketchbook`, for example, does steps 9 and 11, and its drafts are the candidates. Read its `SKILL.md`, write in the Rules line which step it serves, and put its path in the brief of each worker who does that step. When it is not installed, tell the user and carry on without it. It decides how its step is done; Crucible decides whether the result is good enough. Its questions and "pick one" stops become [questions](#questions) here, with a recommended answer.
+A skill the user names with Crucible **does the step it was made for, in every round**, and Crucible keeps the loop: `sketchbook`, for example, does steps 9 and 11, and its drafts are the candidates. Graders try each draft in a real browser, and taste is asked as a question. Read its `SKILL.md`, write in the Rules line which step it serves, and put its path in the brief of each worker who does that step. When it is not installed, tell the user and carry on without it. It decides how its step is done; Crucible decides whether the result is good enough. Its questions and "pick one" stops become [questions](#questions) here.
 
 ## Search check
 
@@ -197,7 +195,7 @@ When an answer comes, log it, tell the workers it affects, and redo whatever res
 
 An **architecture change** adds, removes or replaces a component, a data store, a data shape others rely on, a service or a dependency, or changes the agreed plan. **Every one goes to the user**, however obvious, a worker's included. Ask it in the question format, marked **🏛️ Architecture**: what changes, what it replaces, how hard it is to undo, and in the ⏳ line the time you go ahead, **90 minutes after asking**. A blocking one gets no such time.
 
-- **On asking:** write `Q8 title (go ahead YYYY-MM-DD HH:MM)` on the Questions line, from the clock (`date`), and `Q8 | <change> | recommended: <your answer and why> | open` under `## Architecture`. Schedule a one-time wake for that minute (`CronCreate`, `recurring: false`), again after a reload when `CronList` no longer shows it.
+- **On asking:** write `Q8 title (go ahead YYYY-MM-DD HH:MM)` on the Questions line, from the clock (`date`), and `Q8 | <change> | recommended: <your answer and why> | open` under `## Architecture`. Schedule a one-time wake for that minute (`CronCreate`, `recurring: false`), again after a reload when `CronList` no longer shows it. Send a push notification if the user is away. Until then, build at most a throwaway prototype of it.
 - **At that time with no answer:** go ahead on the recommendation written there, and tell the user.
 - **On any outcome:** change `open` to `approved`, `rejected` or `went ahead <time>`, log it, and take it off the Questions line. A late answer still counts.
 

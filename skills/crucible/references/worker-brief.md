@@ -12,7 +12,7 @@ Every worker gets a brief with these parts. Give file paths, not pasted content.
 ## Research workers also get
 
 - **Sources**: primary ones first: papers, official docs, engineering write-ups with numbers. Weigh sample size and how closely the setting matches ours. Our own measured runs outrank any outside source.
-- **Search**: home search, by its full tool name. Each reply has a section from Google, from Claude and from Codex. It returns titles, links and summaries only, so open the pages that matter. If it is down, report at once.
+- **Search**: home search, by its full tool name. Each reply has a section from Google, from Claude and from Codex. It returns titles, links and summaries only, so open the pages that matter. If it is down, report at once and wait for the orchestrator's word before using another search.
 - **Depth**: many queries, not one. Follow a good source to what it cites, look for evidence against the leading idea, and use each answer to write the next query. Report what is still unknown.
 - **Private data**: search for the method, never with the user's data, names or queries.
 - **Evidence**: each claim names its source, or is marked measured, inferred or guess. End with `## Sources`, one line per source you considered, rejected ones included, with these exact words in the second and fourth fields, since a script checks them:
