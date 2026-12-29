@@ -1,12 +1,15 @@
 """Tests for tools/scout.py's file writers, run against a throwaway home folder."""
 
+import contextlib
 import importlib
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 import time
+import urllib.parse
 
 import pytest
 
@@ -181,3 +184,81 @@ def test_sign_in_record_survives_a_quote_in_a_site_name(scout, monkeypatch):
     scout.SCOUT_CONFIG_DIR.mkdir(parents=True)
     scout.signin(["--sites", 'jo\'s "portal"'])
     assert 'Jo\'s "portal"' in scout.signed_in_before()
+
+
+def test_the_neko_image_clears_stale_locks_before_it_starts(scout, tmp_path):
+    dockerfile = (scout.ROOT / "stack" / "neko" / "Dockerfile").read_text()
+    command = next(line for line in dockerfile.splitlines() if line.startswith("CMD "))
+    cleanup = json.loads(command.removeprefix("CMD "))[2].split("; exec ")[0]
+    profile = tmp_path / "home" / "neko" / "chrome-profile"
+    profile.mkdir(parents=True)
+    (tmp_path / "tmp" / ".X11-unix").mkdir(parents=True)
+    x_locks = [tmp_path / "tmp" / ".X99-lock", tmp_path / "tmp" / ".X11-unix" / "X99"]
+    for lock in x_locks:
+        lock.write_text("1\n")
+    (profile / "SingletonLock").symlink_to("oldhost-50")  # dangling, as Chrome makes it
+    (profile / "Cookies").write_text("signed in")
+    # The image's own start script, pointed at copies of the two folders it cleans.
+    cleanup = re.sub("/tmp/|/home/", lambda found: f"{tmp_path}{found[0]}", cleanup)
+    subprocess.run(["sh", "-c", cleanup], check=True)
+    assert not any(lock.exists() for lock in x_locks)
+    assert [file.name for file in profile.iterdir()] == ["Cookies"]
+
+
+def test_setup_without_docker_waits_on_the_user(scout, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
+    monkeypatch.setattr(scout, "answers", lambda url, timeout=5: False)
+    monkeypatch.setitem(scout.URLS, "ollama", "http://127.0.0.1:9/")
+    scout.setup([])
+    output = capsys.readouterr().out
+    waiting = "Node.js 22+, Docker, Web stack (SearXNG, Crawl4AI, Neko)"
+    assert f"Waiting on you: {waiting}." in output
+    assert "FAIL" not in output
+
+
+def test_finished_setup_says_where_the_viewer_and_its_password_are(scout, capsys):
+    scout.apply_config()
+    scout.print_next_steps([], plan_only=False)
+    output = capsys.readouterr().out
+    assert "http://localhost:8090" in output and str(scout.NEKO_ENV) in output
+    password = scout.NEKO_ENV.read_text().split("ADMIN_PASSWORD=")[1].split()[0]
+    assert password not in output
+
+
+def test_a_taken_port_names_the_way_out(scout, monkeypatch):
+    scout.apply_config()
+    refusal = "Bind for 127.0.0.1:9222 failed: port is already allocated"
+    monkeypatch.setattr(
+        scout,
+        "run",
+        lambda command, timeout=60: (0, "") if "pull" in command else (1, refusal),
+    )
+    with pytest.raises(RuntimeError, match="SCOUT_COMPOSE_DIR"):
+        scout.apply_stack()
+
+
+def test_a_server_of_the_same_name_pointing_elsewhere_is_named(scout, monkeypatch):
+    ports = {"searxng": 8888, "crawl4ai": 11235, "neko-browser": 4444}
+
+    def mcp_get(command, timeout=60):
+        return 0, f"args: http://127.0.0.1:{ports.get(command[3], 9222)}"
+
+    monkeypatch.setattr(scout.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scout, "run", mcp_get)
+    done, detail = scout.check_mcp("claude")()
+    assert done and "; neko-browser points elsewhere" in detail
+
+
+def test_a_login_address_reaches_neko_whole(scout, monkeypatch):
+    requested = []
+
+    def devtools(request, timeout):
+        requested.append(request.full_url)
+        return contextlib.nullcontext()
+
+    monkeypatch.setattr(scout.urllib.request, "urlopen", devtools)
+    address = "https://example.com/login?next=/a&x=1#top"
+    scout.open_in_neko(address)
+    query = requested[0].split("?", 1)[1]
+    assert "&" not in query and "#" not in query
+    assert urllib.parse.unquote(query) == address
