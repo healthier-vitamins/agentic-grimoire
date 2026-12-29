@@ -1,7 +1,9 @@
 """Running programs on this computer, and its systemd user services."""
 
+import contextlib
 import getpass
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +13,7 @@ from tether.install import MARKER, SetupError
 __all__ = [
     "enable_and_restart",
     "is_active",
+    "is_holding",
     "is_lingering",
     "remove_unit",
     "render_unit",
@@ -23,6 +26,7 @@ __all__ = [
 COMMAND_TIMEOUT_SECONDS = 30
 RESTART_PAUSE_SECONDS = 5  # a service that cannot start yet, e.g. before Tailscale is up
 UNIT_UNSAFE_CHARACTERS = "'\"\\\n"  # systemd cannot run a program whose path holds one
+LISTENING = "0A"  # the state of a listening socket in /proc/net/tcp
 
 
 def run_command(command: list[str], timeout: float = COMMAND_TIMEOUT_SECONDS) -> tuple[int, str]:
@@ -59,7 +63,7 @@ def require_unit_path(path: Path) -> None:
         raise SetupError(
             f"systemd cannot take the path {str(path)!r}: it holds a quote, a backslash or a"
             " newline",
-            you="run tether setup as a user whose home folder path has none of these",
+            you="run setup as a user whose home folder path has none of these",
         )
 
 
@@ -138,6 +142,28 @@ def is_active(unit: str) -> bool:
     return _systemctl("is-active", unit)[1] == "active"
 
 
+def is_holding(unit: str, address: str, port: int) -> bool:
+    """True when the unit's own process listens on exactly this IPv4 address and port,
+    e.g. ("tether-hub.service", "127.0.0.1", 8098). A port that only answers may be another's.
+    """
+    _, process_id = _systemctl("show", "--property=MainPID", "--value", unit)
+    if not process_id.isdecimal() or process_id == "0":
+        return False
+    open_files = set()
+    for descriptor in Path(f"/proc/{process_id}/fd").glob("*"):
+        with contextlib.suppress(OSError):  # closed while we looked
+            open_files.add(str(descriptor.readlink()))
+    # /proc/net/tcp writes an address as its 32-bit number in this machine's byte order
+    number = int.from_bytes(socket.inet_aton(address), sys.byteorder)
+    wanted = f"{number:08X}:{port:04X}"
+    for line in Path("/proc/net/tcp").read_text().splitlines()[1:]:
+        fields = line.split()
+        local_address, state, inode = fields[1], fields[3], fields[9]
+        if local_address == wanted and state == LISTENING and f"socket:[{inode}]" in open_files:
+            return True
+    return False
+
+
 def enable_and_restart(unit: str) -> None:
     for command in (["daemon-reload"], ["enable", unit], ["restart", unit]):
         code, output = _systemctl(*command)
@@ -146,7 +172,9 @@ def enable_and_restart(unit: str) -> None:
 
 
 def remove_unit(unit: str, path: Path) -> None:
-    _systemctl("disable", "--now", unit)
+    _, output = _systemctl("disable", "--now", unit)
+    if is_active(unit):  # nothing may go on as though it were down
+        raise SetupError(f"systemctl --user disable --now {unit} failed: {output}")
     path.unlink(missing_ok=True)
     _systemctl("daemon-reload")
 

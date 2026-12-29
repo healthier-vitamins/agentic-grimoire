@@ -41,7 +41,10 @@ ROLES_BY_MODE = {  # the services each way of setting up runs on this computer
 
 
 class SetupError(Exception):
-    """Setup cannot go on. `you` is what the user has to do, when only they can."""
+    """Setup cannot go on. `you` is what the user has to do, when only they can.
+
+    Both are printed to a terminal and may quote a server's or a program's words.
+    """
 
     def __init__(self, message: str, you: str = ""):
         super().__init__(one_line(message))

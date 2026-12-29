@@ -1,13 +1,16 @@
 """Publishes the hub at https://<hostname>/mcp through the Cloudflare API.
 
-    zone ─▶ refuse what is not ours ─▶ tunnel ─▶ Access policy and app ─▶ ingress ─▶ DNS
+    prepare_publication:  zone ─▶ refuse what is not ours ─▶ tunnel ─▶ Access policy and app
+    (the caller starts the hub)
+    open_publication:     tunnel rule ─▶ DNS name
 
 Every step looks before it creates, so a run that stopped half way is finished by running it
 again, with no duplicates. A rerun puts right only what tether needs to work and stay closed,
-and sends the rest of each object back as it found it. A tunnel or policy is used only when
-setup recorded making it; the DNS record and the Access app carry their own mark. The Access app
+and sends the rest of each object back as it found it. A tunnel, policy or Access app is used
+only when setup recorded making it; the DNS record carries its own mark. The Access app
 exists before the DNS name does, so the hostname never resolves without a sign-in in front of
-it. The API token is held in memory only.
+it, and the tunnel sends the hub only the paths that sign-in guards. The API token is held in
+memory only.
 """
 
 import re
@@ -19,7 +22,7 @@ import httpx
 
 from tether.install import SetupError
 
-__all__ = ["CloudflareAPI", "Published", "leftovers", "publish"]
+__all__ = ["CloudflareAPI", "Publication", "leftovers", "open_publication", "prepare_publication"]
 
 API_BASE = "https://api.cloudflare.com/client/v4"
 DNS_COMMENT = "made by tether setup"  # how a later run knows the DNS record is ours
@@ -37,13 +40,8 @@ PAGE_SIZE = 100
 SERVER_FIELDS = {"id", "uid", "aud", "created_at", "updated_at"}
 POLICY_SERVER_FIELDS = SERVER_FIELDS | {"account_id", "app_count", "reusable"}
 NOT_FOUND = "http_status:404"  # the tunnel's answer to every name no rule serves
-
-
-@dataclass(frozen=True)
-class Published:
-    team_domain: str
-    mcp_audience: str
-    tunnel_token: str
+# a Go regular expression, matching /mcp and what is below it: the paths the Access app guards
+MCP_PATH = "^/mcp(/|$)"
 
 
 @dataclass(frozen=True)
@@ -115,16 +113,28 @@ class CloudflareAPI:
         )
 
 
-def publish(
+@dataclass(frozen=True)
+class Publication:
+    """A tunnel and a sign-in that are ready, with no way in to the hub yet."""
+
+    team_domain: str
+    mcp_audience: str
+    tunnel_token: str
+    api: CloudflareAPI
+    target: _Target
+    tunnel_id: str
+    record: dict[str, Any] | None  # our DNS record, when an earlier run made it
+
+
+def prepare_publication(
     api: CloudflareAPI,
     name: str,
     hostname: str,
     owner_email: str,
-    hub_port: int,
     made: dict[str, str],
     save_made: Callable[[dict[str, str]], None],
-) -> Published:
-    """`made` records the tunnel and policy setup created, and `save_made` keeps it.
+) -> Publication:
+    """`made` records the tunnel, policy and app setup created, and `save_made` keeps it.
 
     e.g. {"tunnel tether hub.example.com": "f70f...", "policy tether hub.example.com owner": ""}
     "" means the create was asked for and its answer never came.
@@ -134,20 +144,27 @@ def publish(
     team_domain = _team_domain(api, target)
     # Look at all four before creating anything, so a refusal leaves Cloudflare as it was.
     record = _our_dns_record(api, target)
-    app = _our_access_app(api, target)
+    app = _our_access_app(api, target, made)
     tunnel_id = _our_tunnel_id(api, target, made)
     policy = _our_policy(api, target, made)
     tunnel_id = _ensure_tunnel(api, target, tunnel_id, made, save_made)
     policy_id = _ensure_policy(api, target, owner_email, policy, made, save_made)
-    audience = _ensure_access_app(api, target, app, policy_id)
-    _ensure_ingress(api, target, tunnel_id, hub_port)
-    _ensure_dns_record(api, target, record, tunnel_id)
+    audience = _ensure_access_app(api, target, app, policy_id, made, save_made)
     tunnel_token = api.call("GET", f"/accounts/{target.account_id}/cfd_tunnel/{tunnel_id}/token")
-    return Published(team_domain, audience, tunnel_token)
+    return Publication(team_domain, audience, tunnel_token, api, target, tunnel_id, record)
+
+
+def open_publication(publication: Publication, hub_port: int) -> None:
+    """Points the tunnel rule and the DNS name at the hub. Call it only once the hub holds
+    `hub_port`: from here the public name leads there.
+    """
+    api, target, tunnel_id = publication.api, publication.target, publication.tunnel_id
+    _ensure_ingress(api, target, tunnel_id, hub_port)
+    _ensure_dns_record(api, target, publication.record, tunnel_id)
 
 
 def leftovers(name: str, hostname: str) -> str:
-    """What `publish` made for this hostname, to remove by hand after a change of mode."""
+    """What setup made for this hostname, to remove by hand once it is no longer served."""
     title = _title(name, hostname)
     target = _Target("", "", hostname, title)
     return (
@@ -209,19 +226,25 @@ def _our_dns_record(api: CloudflareAPI, target: _Target) -> dict[str, Any] | Non
     return found
 
 
-def _our_access_app(api: CloudflareAPI, target: _Target) -> dict[str, Any] | None:
-    """The Access app setup made for /mcp, None when the path has none."""
+def _our_access_app(
+    api: CloudflareAPI, target: _Target, made: dict[str, str]
+) -> dict[str, Any] | None:
+    """The Access app setup made for /mcp, None when the path has none. It is known by its
+    recorded id, so a new name in the dashboard changes nothing.
+    """
     public_uri = f"{target.hostname}/mcp"
     found = None
     for app in api.every(f"/accounts/{target.account_id}/access/apps"):
         uris = [destination.get("uri") for destination in app.get("destinations") or []]
         if app.get("domain") != public_uri and public_uri not in uris:
             continue
-        if app.get("name") != target.title:
+        key = f"app {target.title}"
+        if made.get(key) != app["id"] and app.get("name") != target.title:
             raise SetupError(
                 f"an Access application for {public_uri} already exists and setup did not make it",
                 you="pick another hostname, or delete that application in Zero Trust yourself",
             )
+        _require_recorded(made, key, app["id"], "Zero Trust > Access > Applications")
         found = app
     return found
 
@@ -315,13 +338,21 @@ def _ensure_policy(
 
 
 def _ensure_access_app(
-    api: CloudflareAPI, target: _Target, app: dict[str, Any] | None, policy_id: str
+    api: CloudflareAPI,
+    target: _Target,
+    app: dict[str, Any] | None,
+    policy_id: str,
+    made: dict[str, str],
+    save_made: Callable[[dict[str, str]], None],
 ) -> str:
     """The app's AUD tag, which the hub checks on every token."""
     path = f"/accounts/{target.account_id}/access/apps"
     public_uri = f"{target.hostname}/mcp"
     destination = {"type": "public", "uri": public_uri}
+    key = f"app {target.title}"
     if app is None:
+        made[key] = ""
+        save_made(made)
         body = {
             "name": target.title,
             "type": "self_hosted",
@@ -331,7 +362,12 @@ def _ensure_access_app(
             "policies": [{"id": policy_id, "precedence": 1}],
             "oauth_configuration": _with_sign_in({}),
         }
-        return api.call("POST", path, json=body)["aud"]
+        created = api.call("POST", path, json=body)
+        made[key] = created["id"]
+        save_made(made)
+        return created["aud"]
+    made[key] = app["id"]
+    save_made(made)
 
     # Cloudflare replaces the whole app on an update, so it is read and sent back in full.
     current = api.call("GET", f"{path}/{app['id']}")
@@ -396,28 +432,39 @@ def _ensure_ingress(api: CloudflareAPI, target: _Target, tunnel_id: str, hub_por
 
 
 def _routed(rules: list[dict[str, Any]], hostname: str, service: str) -> list[dict[str, Any]]:
-    """The tunnel's rules with `hostname` served by `service` and the 404 catch-all last.
+    """The tunnel's rules with /mcp on `hostname` served by `service`, the 404 catch-all last.
+
+    Our rule is the one with this hostname and MCP_PATH; every other path on the hostname
+    falls to later rules or the 404. Any rule that matches every request, a `*` one too, gives
+    way to the 404: cloudflared takes such a rule only as the last.
 
     >>> for rule in _routed([], "hub.example.com", "http://127.0.0.1:8848"):
     ...     print(rule)
-    {'hostname': 'hub.example.com', 'service': 'http://127.0.0.1:8848'}
+    {'hostname': 'hub.example.com', 'path': '^/mcp(/|$)', 'service': 'http://127.0.0.1:8848'}
     {'service': 'http_status:404'}
     """
-    routes = [rule for rule in rules if rule.get("hostname") or rule.get("path")]
+    routes = [
+        rule for rule in rules if rule.get("path") or rule.get("hostname") not in (None, "", "*")
+    ]
     catch_alls = [rule for rule in rules if rule not in routes and rule["service"] == NOT_FOUND]
     catch_all = catch_alls[0] if catch_alls else {"service": NOT_FOUND}
 
-    ours = next(
-        (rule for rule in routes if rule.get("hostname") == hostname and not rule.get("path")),
-        {"hostname": hostname},
-    )
-    served = ours | {"service": service}
-    taker = next((rule for rule in routes if _takes_all(rule, hostname)), None)
-    if taker == ours:
-        routes[routes.index(ours)] = served
-    else:  # ours is missing, or an earlier wildcard rule takes its traffic: go just ahead of that
-        routes = [rule for rule in routes if rule != ours]
-        routes.insert(routes.index(taker) if taker else len(routes), served)
+    ours = {"hostname": hostname, "path": MCP_PATH}
+    for rule in routes:
+        if rule.get("hostname") == hostname and rule.get("path") == MCP_PATH:
+            ours = rule
+            break
+    taker = None  # the first rule that would take all of this hostname's traffic
+    for rule in routes:
+        if _takes_all(rule, hostname):
+            taker = rule
+            break
+
+    position = routes.index(ours) if ours in routes else len(routes)
+    if taker:
+        position = min(position, routes.index(taker))
+    routes = [rule for rule in routes if rule != ours]
+    routes.insert(position, ours | {"service": service})
     return [*routes, catch_all]
 
 
@@ -429,9 +476,9 @@ def _takes_all(rule: dict[str, Any], hostname: str) -> bool:
     >>> _takes_all({"hostname": "hub.example.com", "path": "^/x"}, "hub.example.com")
     False
     """
-    pattern = rule.get("hostname") or "*"
+    pattern = rule.get("hostname") or ""
     is_wildcard_match = pattern.startswith("*.") and hostname.endswith(pattern[1:])
-    return not rule.get("path") and (pattern in ("*", hostname) or is_wildcard_match)
+    return not rule.get("path") and (pattern == hostname or is_wildcard_match)
 
 
 def _ensure_dns_record(
