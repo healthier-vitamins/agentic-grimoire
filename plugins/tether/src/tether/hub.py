@@ -12,13 +12,16 @@ Every request passes the gate first, in one of two ways to sign in:
   127.0.0.1 and names the signed-in user in a header. Only `/mcp`, only the owner.
 
 Each caller sees and may run only the tools its permissions allow, and every call writes one
-log line.
+log line. Setup and doctor, on this computer with the nexus secret, may also ask /nexus-check
+whether a search would reach nexus.
 """
 
 import asyncio
 import email.errors
 import email.header
+import hmac
 import os
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -31,7 +34,7 @@ from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.dispatcher import ProgressFnT
-from pydantic import Field
+from pydantic import BeforeValidator, Field
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.routing import Mount
@@ -41,6 +44,7 @@ from tether.access import AccessDenied, AccessVerifier
 from tether.calllog import append_call
 from tether.devices import Device, load_devices
 from tether.nexus_client import NexusOffline, NexusStopped, NexusToolError, call_nexus
+from tether.probes import NEXUS_CHECK_PATH, list_tools
 
 __all__ = ["AccessGate", "Hub", "HubConfig", "build_app"]
 
@@ -48,6 +52,7 @@ __all__ = ["AccessGate", "Hub", "HubConfig", "build_app"]
 TOOL_DEVICES = {"web_search": "nexus"}
 OWNER = "owner"
 MAX_SEARCH_RESULTS = 10  # results per web_search call
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 @dataclass(frozen=True)
@@ -62,6 +67,7 @@ class HubConfig:
     nexus_secret: str
     # "host.tailnet.ts.net:8099" switches to Tailscale sign-in; owner_email is then the login
     tailscale_host: str = ""
+    nexus_unit: str = "tether-nexus.service"  # named when nexus stops during a search
 
     @classmethod
     def from_env(cls) -> "HubConfig":
@@ -81,6 +87,7 @@ class HubConfig:
             nexus_url=os.environ["TETHER_NEXUS_URL"],
             nexus_secret=os.environ["TETHER_NEXUS_SECRET"],
             tailscale_host=tailscale_host,
+            nexus_unit=os.environ.get("TETHER_NEXUS_UNIT", cls.nexus_unit),
             **access,
         )
 
@@ -188,17 +195,23 @@ class Hub:
     ) -> str:
         started = time.monotonic()
         device_name = TOOL_DEVICES.get(tool)
-        outcome, reply = await self._run(caller, tool, arguments, report_progress)
-        append_call(
-            self.call_log_path,
-            caller=self.config.owner_email if caller == OWNER else caller,
-            tool=tool,
-            device=device_name,
-            arguments=arguments,
-            outcome=outcome,
-            duration_seconds=time.monotonic() - started,
-            result_bytes=len(reply.encode()),
-        )
+        outcome, reply = "error", ""
+        try:
+            outcome, reply = await self._run(caller, tool, arguments, report_progress)
+        except asyncio.CancelledError:  # the caller cancelled or left: still a search it made
+            outcome = "cancelled"
+            raise
+        finally:
+            append_call(
+                self.call_log_path,
+                caller=self.config.owner_email if caller == OWNER else caller,
+                tool=tool,
+                device=device_name,
+                arguments=arguments,
+                outcome=outcome,
+                duration_seconds=time.monotonic() - started,
+                result_bytes=len(reply.encode()),
+            )
         if outcome in ("error", "stopped"):
             raise ToolError(reply)
         return reply
@@ -218,11 +231,24 @@ class Hub:
         except NexusStopped as error:
             return "stopped", (
                 f"nexus {error} before {tool} finished, so the hub gave up. Try once more;"
-                " if it happens again, check tether-nexus.service on nexus."
+                f" if it happens again, check {self.config.nexus_unit} on nexus."
             )
         except NexusToolError as error:
             return "error", f"nexus error: {error}"
         return "ok", reply
+
+    async def check_nexus(self) -> tuple[int, str]:
+        """(status, why) of everything a search needs but the search, as this process holds it."""
+        if not self.may_call(OWNER, "web_search"):
+            return 403, "devices.toml offers no web_search"
+        url, secret = self.config.nexus_url, self.config.nexus_secret
+        try:
+            tools = await asyncio.to_thread(list_tools, url, secret)
+        except Exception as error:  # the MCP client raises many kinds, some grouped
+            return 502, type(error).__name__
+        if "web_search" not in tools:
+            return 502, "nexus does not offer web_search"
+        return 200, ""
 
 
 class CallerScopedServer(MCPServer):
@@ -263,7 +289,7 @@ def caller_of(request: Request | None) -> str:
 
 def _web_search_tool(hub: Hub):
     async def web_search(
-        query: Annotated[str, Field(pattern=r"\S")],
+        query: Annotated[str, BeforeValidator(_without_controls), Field(pattern=r"\S")],
         ctx: Context,
         max_results: Annotated[int, Field(ge=1, le=MAX_SEARCH_RESULTS)] = 5,
     ) -> str:
@@ -273,6 +299,17 @@ def _web_search_tool(hub: Hub):
         return await hub.call_tool(caller, "web_search", arguments, ctx.report_progress)
 
     return web_search
+
+
+def _without_controls(query: Any) -> Any:
+    """A NUL or another control character fails one of the searches, so each becomes a space.
+
+    >>> _without_controls("kopi\\x00near\\x07 me\\n")
+    'kopi near me'
+    """
+    if not isinstance(query, str):
+        return query  # for the str check to refuse
+    return " ".join(CONTROL_CHARACTERS.sub(" ", query).split())
 
 
 class AccessGate:
@@ -287,19 +324,28 @@ class AccessGate:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        if scope["path"] == NEXUS_CHECK_PATH and self._is_doctor(scope["headers"]):
+            await _respond(send, *await self.hub.check_nexus())
+            return
         try:
             # in a thread: the check may fetch Cloudflare's keys, which must not stop other calls
             scope["tether_caller"] = await asyncio.to_thread(
                 self.hub.admit, scope["path"], scope["headers"], self.verifier
             )
         except AccessDenied:
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 401,
-                    "headers": [(b"content-type", b"text/plain")],
-                }
-            )
-            await send({"type": "http.response.body", "body": b"Unauthorized\n"})
+            await _respond(send, 401, "Unauthorized")
             return
         await self.app(scope, receive, send)
+
+    def _is_doctor(self, headers: list[tuple[bytes, bytes]]) -> bool:
+        """Setup and doctor ask from this computer, with the secret that hub.env holds."""
+        values = dict(headers)
+        wanted = f"Bearer {self.hub.config.nexus_secret}".encode()
+        is_local = values.get(b"host", b"").startswith(b"127.0.0.1:")
+        return is_local and hmac.compare_digest(values.get(b"authorization", b""), wanted)
+
+
+async def _respond(send: Send, status: int, text: str) -> None:
+    headers = [(b"content-type", b"text/plain")]
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": f"{text}\n".encode()})
