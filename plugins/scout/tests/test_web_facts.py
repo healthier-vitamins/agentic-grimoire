@@ -18,42 +18,42 @@ web_facts = importlib.util.module_from_spec(
 )
 loader.exec_module(web_facts)
 
-QUERIES = ["kopi review", "kopi complaints"]
+QUERIES = ["luma review", "luma complaints"]
 HITS = {
     "yours": {
-        "kopi review": [
+        "luma review": [
             {
-                "title": "Kopi guide",
-                "url": "https://www.kopi.sg/guide?utm_source=x",
+                "title": "Luma guide",
+                "url": "https://www.luma.example/guide?utm_source=x",
                 "snippet": "local snippet",
             },
             {"title": "Only local", "url": "https://local.example/a", "snippet": ""},
         ],
-        "kopi complaints": [
+        "luma complaints": [
             {"title": "Gripes", "url": "https://gripes.example/k", "snippet": "bad"}
         ],
     },
     "claude": {
-        "kopi review": [
+        "luma review": [
             {"title": "Only claude", "url": "https://claude.example/n"},
-            {"title": "Kopi Guide!", "url": "https://kopi.sg/guide"},
+            {"title": "Luma Guide!", "url": "https://luma.example/guide"},
         ],
-        "kopi complaints": [{"title": "Gripes", "url": "https://gripes.example/k"}],
+        "luma complaints": [{"title": "Gripes", "url": "https://gripes.example/k"}],
     },
     "codex": {
-        "kopi review": [
+        "luma review": [
             {
-                "title": "Kopi guide",
-                "url": "https://kopi.sg/guide?highlight=kopi",
+                "title": "Luma guide",
+                "url": "https://luma.example/guide?highlight=luma",
                 "snippet": "c",
             }
         ],
-        "kopi complaints": [
+        "luma complaints": [
             {"title": "Only codex", "url": "https://codex.example/c", "snippet": ""}
         ],
     },
 }
-ITEM = {"id": "kopi", "queries": QUERIES, "ask": "how is it"}
+ITEM = {"id": "luma", "queries": QUERIES, "ask": "how is it"}
 
 
 def test_the_google_helper_gets_the_result_count_through_the_link_it_was_loaded_by(
@@ -80,12 +80,12 @@ def test_the_google_helper_gets_the_result_count_through_the_link_it_was_loaded_
             commands.append(command) or subprocess.CompletedProcess(command, 0, "{}")
         ),
     )
-    linked._run_google_helper("https://www.google.com/search?q=kopi")
+    linked._run_google_helper("https://www.google.com/search?q=luma")
     assert commands == [
         [
             "node",
             str(link / "neko" / "google-search.mjs"),
-            "https://www.google.com/search?q=kopi",
+            "https://www.google.com/search?q=luma",
             "10",
         ]
     ]
@@ -162,18 +162,18 @@ def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
     report, _ = run()
     results = {r["url"]: r for r in report["discovery"]["results"]}
     assert list(results) == [
-        "https://www.kopi.sg/guide?utm_source=x",
+        "https://www.luma.example/guide?utm_source=x",
         "https://claude.example/n",
         "https://gripes.example/k",
         "https://codex.example/c",
         "https://local.example/a",
     ]
-    guide = results["https://www.kopi.sg/guide?utm_source=x"]
+    guide = results["https://www.luma.example/guide?utm_source=x"]
     assert guide["found_by"] == ["yours", "codex", "claude"]
     assert [(h["provider"], h["rank"], h["url"]) for h in guide["hits"]] == [
-        ("yours", 1, "https://www.kopi.sg/guide?utm_source=x"),
-        ("codex", 1, "https://kopi.sg/guide?highlight=kopi"),
-        ("claude", 2, "https://kopi.sg/guide"),
+        ("yours", 1, "https://www.luma.example/guide?utm_source=x"),
+        ("codex", 1, "https://luma.example/guide?highlight=luma"),
+        ("claude", 2, "https://luma.example/guide"),
     ]
     assert web_facts.coverage(report["discovery"]) == {
         "yours": {"pages": 3, "only_here": 1, "missed": 2},
@@ -189,7 +189,7 @@ def test_chart_shows_each_search_rank_and_verdicts(run):
     chart = web_facts.comparison_chart(report["discovery"])
     assert "Different pages found: 5. Found by every working search: 1." in chart
     assert (
-        "| [Kopi guide](https://www.kopi.sg/guide?utm_source=x) | Yours #1, Claude #2, Codex #1 |"
+        "| [Luma guide](https://www.luma.example/guide?utm_source=x) | Yours #1, Claude #2, Codex #1 |"
         in chart
     )
     assert "| [Only codex](https://codex.example/c) | Codex #1 |" in chart
@@ -205,7 +205,7 @@ def test_native_switched_off_keeps_local_results_and_reading_order(run):
         "codex": "unavailable",
     }
     assert report["pages_read"] == [
-        "https://www.kopi.sg/guide?utm_source=x",
+        "https://www.luma.example/guide?utm_source=x",
         "https://gripes.example/k",
     ]
     assert record["providers"]["codex"]["queries"][0]["reason"] == "--no-native"
@@ -234,7 +234,7 @@ def test_native_failure_is_recorded_and_other_hits_carry_on(run):
     assert statuses(report)["claude"] == "failed"
     assert len(report["discovery"]["results"]) == 4
     reason = record["providers"]["claude"]["queries"][0]["reason"]
-    assert "kopi review" not in reason and reason.startswith("failed: claude exited 1")
+    assert "luma review" not in reason and reason.startswith("failed: claude exited 1")
 
 
 def test_google_in_neko_answers_first(run):
@@ -253,7 +253,7 @@ def test_a_google_challenge_falls_back_to_searxng_for_the_rest_of_the_run(run):
     )
     searxng = lambda q: searxng_calls.append(q) or (HITS["yours"][q], None)
     report, record = run(google_search=challenged, search=searxng)
-    assert google_calls == ["kopi review"] and searxng_calls == QUERIES
+    assert google_calls == ["luma review"] and searxng_calls == QUERIES
     yours = report["discovery"]["providers"]["yours"]
     assert yours["status"] == "ok" and [q["tier"] for q in yours["queries"]] == [
         "searxng",
@@ -282,7 +282,7 @@ def test_both_of_your_tiers_failing_keeps_native_results(run):
 
 
 def test_private_queries_and_opted_out_items_skip_native(run):
-    item = {"id": "p", "queries": ["kopi review", "call +65 9123 4567"], "ask": "?"}
+    item = {"id": "p", "queries": ["luma review", "call +1 555 010 0100"], "ask": "?"}
     calls = []
     record_call = lambda q: calls.append(q) or []
     report, _ = run(
@@ -291,7 +291,7 @@ def test_private_queries_and_opted_out_items_skip_native(run):
         claude=record_call,
         codex=record_call,
     )
-    assert calls == ["kopi review", "kopi review"]
+    assert calls == ["luma review", "luma review"]
     claude = report["discovery"]["providers"]["claude"]
     assert claude["status"] == "partial" and claude["queries"][1]["status"] == "skipped"
     report, _ = run(
@@ -307,13 +307,13 @@ def test_log_line_holds_the_mapping_without_query_text_or_url_queries(run):
     text = json.dumps(record)
     assert record["event"] == "SearchUnion" and record["mode"] == "items"
     assert (
-        "kopi review" not in text
+        "luma review" not in text
         and "utm_source" not in text
         and "highlight" not in text
-        and '"kopi"' not in text
+        and '"luma"' not in text
     )
     guide = record["results"][0]
-    assert guide["url"] == "https://www.kopi.sg/guide" and guide["read"] is True
+    assert guide["url"] == "https://www.luma.example/guide" and guide["read"] is True
     assert [rank[0::2] for rank in guide["ranks"]] == [
         ["yours", 1],
         ["codex", 1],
@@ -353,17 +353,21 @@ def test_a_repeat_native_search_within_a_day_comes_from_the_cache(
 
     def fake(query):
         calls.append(query)
-        return [{"title": "Kopi", "url": "https://kopi.sg/"}]
+        return [{"title": "Luma", "url": "https://luma.example/"}]
 
     monkeypatch.setattr(web_facts, "NATIVE_SEARCHES", {"claude": fake})
-    assert web_facts.cached_native("claude", "kopi", live=False) == (
-        [{"title": "Kopi", "url": "https://kopi.sg/"}],
+    assert web_facts.cached_native("claude", "luma", live=False) == (
+        [{"title": "Luma", "url": "https://luma.example/"}],
         None,
     )
-    hits, age_hours = web_facts.cached_native("claude", "kopi", live=False)
-    assert hits[0]["url"] == "https://kopi.sg/" and age_hours < 1 and calls == ["kopi"]
-    web_facts.cached_native("claude", "kopi", live=True)
-    assert calls == ["kopi", "kopi"]
+    hits, age_hours = web_facts.cached_native("claude", "luma", live=False)
+    assert (
+        hits[0]["url"] == "https://luma.example/"
+        and age_hours < 1
+        and calls == ["luma"]
+    )
+    web_facts.cached_native("claude", "luma", live=True)
+    assert calls == ["luma", "luma"]
 
 
 def test_no_compare_and_the_config_switch_turn_native_search_off(monkeypatch):
@@ -425,12 +429,14 @@ def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
         "extract_answer",
         lambda ask, results, pages: pages_seen.update(pages) or {},
     )
-    run(item={**ITEM, "queries": ["kopi review"]})
-    assert pages_seen["https://www.kopi.sg/guide?utm_source=x"].startswith("page text")
+    run(item={**ITEM, "queries": ["luma review"]})
+    assert pages_seen["https://www.luma.example/guide?utm_source=x"].startswith(
+        "page text"
+    )
     assert pages_seen["https://claude.example/n"] == "claude notes"
     pages_seen.clear()
     run(
-        item={**ITEM, "queries": ["kopi complaints"]},
+        item={**ITEM, "queries": ["luma complaints"]},
         google_search=lambda q: ([], None),
         claude=lambda q: [],
     )
@@ -452,3 +458,47 @@ def test_an_answer_without_an_opened_page_is_a_failure():
     claude = json.dumps({"type": "result", "result": "From memory, $5."})
     with pytest.raises(RuntimeError, match="did not open"):
         web_facts.parse_claude_page(claude)
+
+
+def test_a_down_engine_is_named_in_one_line(monkeypatch):
+    dump = (
+        "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\n"
+        "[TypeError: fetch failed] {\n"
+        "  [cause]: Error: connect ECONNREFUSED 127.0.0.1:9222\n"
+        "      at makeNetworkError (node:internal/deps/undici/undici:11806:35) {\n"
+        "    errno: -111,\n  }\n}\n\nNode.js v24.20.0\n"
+    )
+    monkeypatch.setattr(
+        web_facts.subprocess,
+        "run",
+        lambda command, **options: subprocess.CompletedProcess(command, 1, "", dump),
+    )
+    with pytest.raises(RuntimeError) as failure:
+        web_facts._run_google_helper("https://www.google.com/search?q=luma")
+    assert str(failure.value) == (
+        "Neko unreachable or slow: [cause]: Error: connect ECONNREFUSED 127.0.0.1:9222"
+    )
+
+
+def test_with_no_text_read_the_answer_says_so(monkeypatch):
+    def model(url, body):
+        raise AssertionError("there is nothing to ask the model about")
+
+    monkeypatch.setattr(web_facts, "_post_json", model)
+    extract = web_facts.extract_answer("how is it", [], {})
+    assert extract["answer"].startswith("Nothing could be read")
+    assert extract["found"] is False and extract["facts"] == []
+
+
+def test_a_query_without_hits_leaves_the_other_snippets_to_answer_from(monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        web_facts,
+        "_post_json",
+        lambda url, body: asked.append(body) or {"message": {"content": "{}"}},
+    )
+    hit = {"title": "Luma", "url": "https://luma.example/", "snippet": "Opens at 8."}
+    nothing = web_facts.extract_answer("how is it", [{"hits": []}], {})
+    assert nothing["answer"].startswith("Nothing could be read") and not asked
+    web_facts.extract_answer("how is it", [{"hits": []}, {"hits": [hit]}], {})
+    assert "Opens at 8." in asked[0]["messages"][1]["content"]

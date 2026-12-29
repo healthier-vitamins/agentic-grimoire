@@ -2,6 +2,7 @@
 
 import contextlib
 import importlib
+import io
 import json
 import os
 import re
@@ -182,7 +183,7 @@ def test_sign_in_record_survives_a_quote_in_a_site_name(scout, monkeypatch):
     monkeypatch.setattr(scout, "open_in_neko", lambda url: None)
     monkeypatch.setattr(scout.shutil, "which", lambda name: None)
     scout.SCOUT_CONFIG_DIR.mkdir(parents=True)
-    scout.signin(["--sites", 'jo\'s "portal"'])
+    scout.signin('jo\'s "portal"')
     assert 'Jo\'s "portal"' in scout.signed_in_before()
 
 
@@ -208,8 +209,9 @@ def test_the_neko_image_clears_stale_locks_before_it_starts(scout, tmp_path):
 def test_setup_without_docker_waits_on_the_user(scout, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
     monkeypatch.setattr(scout, "answers", lambda url, timeout=5: False)
-    monkeypatch.setitem(scout.URLS, "ollama", "http://127.0.0.1:9/")
-    scout.setup([])
+    for service in ("searxng", "ollama"):
+        monkeypatch.setitem(scout.URLS, service, "http://127.0.0.1:9/")
+    scout.setup()
     output = capsys.readouterr().out
     waiting = "Node.js 22+, Docker, Web stack (SearXNG, Crawl4AI, Neko)"
     assert f"Waiting on you: {waiting}." in output
@@ -262,3 +264,228 @@ def test_a_login_address_reaches_neko_whole(scout, monkeypatch):
     query = requested[0].split("?", 1)[1]
     assert "&" not in query and "#" not in query
     assert urllib.parse.unquote(query) == address
+
+
+@pytest.fixture
+def offline(scout, monkeypatch):
+    """Scout on a machine with no programs and no services; returns the addresses it asked."""
+    asked = []
+
+    def refuse(request, timeout=None):
+        asked.append(getattr(request, "full_url", request))
+        raise OSError("offline")
+
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setattr(scout, "run", lambda command, timeout=60: (127, "not found"))
+    monkeypatch.setattr(scout.shutil, "which", lambda name: None)
+    monkeypatch.setattr(scout.urllib.request, "urlopen", refuse)
+    return asked
+
+
+def run_scout(scout, monkeypatch, *words):
+    """Run the `scout` command line in this process; return its exit code."""
+    monkeypatch.setattr(sys, "argv", ["scout", *words])
+    try:
+        scout.main()
+    except SystemExit as stop:
+        return stop.code
+    return 0
+
+
+def test_a_rerun_remakes_only_the_broken_container(scout, offline, monkeypatch):
+    def container(digit, service, networks):
+        return {
+            "Id": digit * 64,
+            "Config": {"Labels": {"com.docker.compose.service": service}},
+            "State": {"Status": "running"},
+            "HostConfig": {"NetworkMode": "scout_default", "PortBindings": {"80": []}},
+            "NetworkSettings": {
+                "Networks": networks,
+                "Ports": {"80": [{}]} if networks else {},
+            },
+        }
+
+    containers = [
+        container("a", "searxng", {}),  # lost a port clash
+        container("b", "neko", {"neko": {}}),
+    ]
+    commands = []
+
+    def docker(command, timeout=60):
+        commands.append(command)
+        if "config" in command:
+            return 0, "searxng\nneko"
+        if "ps" in command:
+            return 0, "\n".join(found["Id"] for found in containers)
+        if "inspect" in command:
+            return 0, json.dumps(containers)
+        return 0, ""
+
+    scout.apply_config()
+    monkeypatch.setattr(scout, "run", docker)
+    monkeypatch.setattr(scout, "answers", lambda url, timeout=5: True)
+    scout.apply_stack()
+    forced = [command for command in commands if "--force-recreate" in command]
+    assert [command[-2:] for command in forced] == [["--no-deps", "searxng"]]
+
+
+@pytest.mark.parametrize(
+    "words, code",
+    [
+        ("--help", 0),
+        ("setup --help", 0),
+        ("setup -h", 0),
+        ("setup signin --help", 0),
+        ("doctor -h", 0),
+        ("setup --pln", 2),
+        ("setup now", 2),
+        ("doctor now", 2),
+        ("setup signin --sites", 2),
+        ("setup signin --sites gogle", 2),
+        ("setup --platform", 2),
+        ("setup --plan --platform beos", 2),
+    ],
+)
+def test_help_and_a_mistake_change_nothing(
+    scout, offline, monkeypatch, capsys, words, code
+):
+    assert run_scout(scout, monkeypatch, *words.split()) == code
+    assert not list(scout.HOME.iterdir())
+    output = capsys.readouterr()
+    if code:
+        assert output.out == "" and "Traceback" not in output.err
+    else:
+        assert "usage: scout" in output.out
+
+
+def test_a_plan_asks_no_search(scout, offline, monkeypatch):
+    run_scout(scout, monkeypatch, "setup", "--plan")
+    assert offline and not any("search?" in address for address in offline)
+
+
+def test_engines_are_reported_only_when_every_web_one_fails(scout, monkeypatch):
+    def engine(name, category):
+        return {"name": name, "enabled": True, "categories": ["general", category]}
+
+    def record(percentage):
+        return [{"percentage": percentage, "secondary": False}]
+
+    pages = {
+        "/config": {
+            "engines": [
+                engine("google", "web"),
+                engine("qwant", "web"),
+                engine("lingva", "translate"),
+            ]
+        },
+        "/stats/errors": {"google": record(100), "qwant": record(95)},
+    }
+
+    def searxng(address, timeout):
+        page = pages[urllib.parse.urlsplit(address).path]
+        return io.BytesIO(json.dumps(page).encode())
+
+    monkeypatch.setattr(scout.urllib.request, "urlopen", searxng)
+    done, detail = scout.check_engines()
+    assert not done and detail.endswith("google, qwant")
+    pages["/stats/errors"]["qwant"] = record(10)
+    assert scout.check_engines()[0]
+
+
+def test_an_unusable_config_file_is_named_and_left_as_it_is(scout, offline, capsys):
+    scout.apply_config()
+    scout.CONFIG_FILE.write_text("[compare]\nenabled =")
+    scout.NEKO_ENV.write_text("")
+    scout.LOCAL_CATALOG.write_text("[[site]\n")
+    done, detail = scout.check_config()
+    assert not done
+    assert f"{scout.CONFIG_FILE} cannot be read" in detail and "at line 2" in detail
+    assert f"{scout.NEKO_ENV} is empty" in detail
+    assert str(scout.LOCAL_CATALOG) in detail and "line 1" in detail
+    with pytest.raises(RuntimeError, match="neko.env is empty"):
+        scout.apply_config()
+    assert scout.NEKO_ENV.read_text() == ""
+    scout.print_next_steps([], plan_only=True)  # lists sites past the broken file
+    assert "Google" in capsys.readouterr().out
+    scout.CONFIG_FILE.write_bytes(b"[compare]\n\xff")
+    scout.LOCAL_CATALOG.write_text("")  # no sites of your own yet: nothing wrong
+    detail = scout.check_config()[1]
+    assert "not UTF-8 text at line 2" in detail
+    assert str(scout.LOCAL_CATALOG) not in detail
+
+
+@pytest.mark.parametrize("cli", ["claude", "codex"])
+def test_a_changed_token_is_registered_again(scout, offline, monkeypatch, cli):
+    scout.apply_config()
+    header = "Authorization: Bearer old-token"
+    claude_entry = {
+        "url": "http://localhost:11235/mcp/sse",
+        "headers": {"Authorization": "Bearer old-token"},
+    }
+    (scout.HOME / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"crawl4ai": claude_entry}})
+    )
+    # `claude mcp get` redacts the header; `codex mcp get --json` prints it.
+    shown = "[REDACTED]" if cli == "claude" else header
+    commands = []
+
+    def mcp(command, timeout=60):
+        commands.append(command)
+        if command[2] == "add" and "crawl4ai" in command and refuse_adds:
+            return 1, f"cannot add: {' '.join(command)}"
+        if command[2] != "get":
+            return 0, ""
+        ports = {"searxng": 8888, "crawl4ai": 11235}
+        address = f"http://localhost:{ports.get(command[3], 9222)}/mcp/sse"
+        return 0, f"{address} {shown if command[3] == 'crawl4ai' else ''}"
+
+    refuse_adds = False
+    monkeypatch.setattr(scout.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scout, "run", mcp)
+    done, detail = scout.check_mcp(cli)()
+    assert not done and "different token" in detail and "old-token" not in detail
+    result = scout.apply_mcp(cli)()
+    changes = [command[2] for command in commands if command[2] != "get"]
+    assert changes == ["remove", "add"]
+    token = scout.crawl4ai_token()
+    assert any(token in part for part in commands[-1]) and token not in result
+    refuse_adds = True
+    with pytest.raises(RuntimeError) as failure:
+        scout.apply_mcp(cli)()
+    assert token not in str(failure.value)
+
+
+def test_uninstall_covers_what_setup_adds(scout):
+    readme = (scout.ROOT / "README.md").read_text()
+    uninstall = readme.split("## Uninstall")[1]
+    added = [
+        "codex mcp remove",
+        "~/.codex/agents/web-researcher.toml",
+        "~/.local/share/scout/current",
+        "docker volume rm scout_neko-profile",
+        "logins",
+        *scout.MCP_SERVERS,
+        *scout.COMMANDS,
+    ]
+    assert not [name for name in added if name not in uninstall]
+
+
+def test_checks_name_what_is_really_wrong(scout, offline, monkeypatch, capsys):
+    scout.SCOUT_CONFIG_DIR.mkdir(parents=True)
+    scout.PYTHON_RECORD.write_text("/gone/bin/python3\n")
+    done, detail = scout.check_python()
+    assert not done and "/gone/bin/python3 is gone" in detail
+    scout.COMMANDS_DIR.mkdir(parents=True)
+    (scout.COMMANDS_DIR / "web-facts").write_text("#!/bin/sh\necho mine\n")
+    done, detail = scout.check_commands()
+    assert not done and "not scout's: web-facts" in detail
+    monkeypatch.setattr(scout.shutil, "which", lambda name: "docker")
+    monkeypatch.setattr(scout, "run", lambda command, timeout=60: (1, "no daemon"))
+    monkeypatch.setattr(scout, "detect_platform", lambda: "linux-amd64")
+    run_scout(scout, monkeypatch, "setup", "--plan")
+    assert "you: start it" in capsys.readouterr().out
+
+
+def test_shipped_files_promise_nothing_scout_does_not_do(scout):
+    assert "Change a port" not in scout.CONFIG_FILES[scout.STACK_ENV]()
+    assert "~/.claude" not in (scout.ROOT / "stack" / "policy.toml").read_text()

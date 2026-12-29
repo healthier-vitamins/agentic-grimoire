@@ -1,6 +1,8 @@
 """Direct tests for gate/web_gate.py. Run from the plugin folder: uvx --python 3.12 pytest tests"""
 
 import json
+import re
+import time
 from pathlib import Path
 
 import pytest
@@ -8,7 +10,7 @@ import web_gate
 
 PLUGIN = Path(__file__).resolve().parent.parent
 REAL_POLICY = PLUGIN / "stack" / "policy.toml"
-LONG_PAGE = "A useful paragraph about grinders. " * 20
+LONG_PAGE = "A useful paragraph about gardens. " * 20
 
 
 class FakeClock:
@@ -43,12 +45,29 @@ def md_call(url, **extra):
     )
 
 
+def test_the_shipped_neko_list_holds_only_well_known_sites(monkeypatch):
+    shipped = PLUGIN / "stack" / "neko-sites.txt"
+    monkeypatch.setattr(web_gate, "NEKO_SITES_FILE", shipped)
+    assert sorted(web_gate._neko_sites()) == [
+        "cnn.com",
+        "instagram.com",
+        "klook.com",
+        "naver.com",
+        "researchgate.net",
+        "reuters.com",
+        "tiktok.com",
+        "tripadvisor.com",
+        "x.ai",
+    ]
+    assert not re.search(r"learned|\d{4}-\d\d|\b(Oct|Nov|Dec) \d", shipped.read_text())
+
+
 def test_describe_call_reads_site_and_cache_key():
-    call = md_call("https://www.shopee.com.sg/item/1?utm_source=x")
+    call = md_call("https://www.amazon.co.uk/item/1?utm_source=x")
     assert call.kind == "read"
-    assert call.sites == ("shopee.com.sg",)
+    assert call.sites == ("amazon.co.uk",)
     assert (
-        call.cache_key == md_call("https://shopee.com.sg/item/1").cache_key is not None
+        call.cache_key == md_call("https://amazon.co.uk/item/1").cache_key is not None
     )
 
 
@@ -85,8 +104,8 @@ def test_describe_call_paces_local_proxies_by_what_they_reach():
     ("url", "days"),
     [
         ("https://docs.python.org/3/library/re.html", 30),
-        ("https://en.wikipedia.org/wiki/Burr_mill", 30),
-        ("https://shopee.sg/product/1", 0),
+        ("https://en.wikipedia.org/wiki/Garden_hose", 30),
+        ("https://amazon.com/product/1", 0),
         ("https://www.klook.com/activity/1", 0),
         ("https://someblog.com/post", 3),
     ],
@@ -130,7 +149,7 @@ def test_cache_serves_fresh_copy_then_expires(clock):
 
 
 def test_live_data_is_never_cached(clock):
-    call = md_call("https://shopee.sg/product/1")
+    call = md_call("https://amazon.com/product/1")
     web_gate.after_call(call, "t1", LONG_PAGE, failed=False)
     assert not (web_gate.CACHE_DIR / f"{call.cache_key}.md").exists()
 
@@ -193,14 +212,17 @@ def neko_visit(url):
 def test_challenge_read_in_neko_is_flagged(clock, monkeypatch, capsys):
     event = neko_event(
         "evaluate",
-        "Reddit",
-        "https://www.reddit.com/search/?q=jeju",
+        "Forum",
+        "https://forum.example.com/search/?q=springfield",
         result="Prove your humanity. Complete the challenge below to continue.",
     )
     offer = run_hook(event, monkeypatch, capsys)
-    assert "reddit.com" in offer and web_gate.CHECKBOX_HELPER in offer
+    assert "example.com" in offer and web_gate.CHECKBOX_HELPER in offer
     assert (
-        web_gate.before_call(neko_visit("https://www.reddit.com/r/Jeju/"), "t2") is None
+        web_gate.before_call(
+            neko_visit("https://forum.example.com/r/Springfield/"), "t2"
+        )
+        is None
     )
 
 
@@ -219,8 +241,8 @@ def test_neko_code_that_looks_for_a_captcha_is_not_a_challenge(
     event = neko_event(
         "evaluate",
         "TikTok Search",
-        "https://www.tiktok.com/search?q=jeju",
-        result="CAPTCHA=false\nVIDEOS=24\nThrowback to my Jeju trip",
+        "https://www.tiktok.com/search?q=springfield",
+        result="CAPTCHA=false\nVIDEOS=24\nThrowback to last summer",
         code="() => !!document.querySelector('[id*=captcha i]')",
     )
     assert run_hook(event, monkeypatch, capsys) is None
@@ -263,10 +285,65 @@ def test_bot_challenge_adds_site_to_neko_list(clock):
 
 def test_rate_limit_rests_site_but_keeps_crawl4ai(clock):
     web_gate.after_call(
-        md_call("https://github.com/a"), "t1", "429 Too Many Requests", False
+        md_call("https://code.example.com/a"), "t1", "429 Too Many Requests", False
     )
     clock.pause(24 * 3600)
-    assert web_gate.before_call(md_call("https://github.com/b"), "t2") is None
+    assert web_gate.before_call(md_call("https://code.example.com/b"), "t2") is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"price": 429, "currency": "EUR"}',
+        '{"id": 403, "name": "garden hose"}',
+        "The talk is in room 403",
+        "# demo\n\nSolves hCaptcha and reCAPTCHA widgets in your own test pages.",
+        "Press and hold the button. The DataDome and PerimeterX docs explain more.",
+    ],
+)
+def test_a_number_or_a_word_in_ordinary_content_is_not_a_block(answer, clock):
+    web_gate.after_call(md_call("https://code.example.com/a"), "t1", answer, False)
+    assert web_gate.before_call(md_call("https://code.example.com/b"), "t2") is None
+    assert "example.com" not in web_gate._neko_sites()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "\U0001f6ab Website Error (403): Access blocked",
+        "The server returned HTTP 403 Forbidden.",
+        '{"bytes": 9, "code": 429, "codeText": "Too Many Requests"}',
+        "HTTP/2 429 \r\nretry-after: 24",
+        "Exit code 22\nThe requested URL returned error: 403",
+        "ERROR 429: Too Many Requests.",
+        "429",
+        "local_rate_limited\n429",
+        "429 text/plain",
+        "<html></html>\n403 text/html; charset=utf-8\n",
+        "<title>Access Denied</title>",
+        "Error 1015 You are being rate limited",
+    ],
+)
+def test_a_refusing_status_rests_the_site(answer, clock):
+    web_gate.after_call(md_call("https://code.example.com/a"), "t1", answer, False)
+    refusal = web_gate.before_call(md_call("https://code.example.com/b"), "t2")
+    assert "rests it" in refusal
+    assert "example.com" not in web_gate._neko_sites()  # a status is not a challenge
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "Just a moment...",
+        "Verify you are human by completing the action below.",
+        "Request unsuccessful. Incapsula incident ID: 123-456",
+        "Please complete the security check to access this page.",
+        '<script src="https://geo.captcha-delivery.com/c.js"></script>',
+    ],
+)
+def test_a_challenge_page_sends_the_site_to_neko(page, clock):
+    web_gate.after_call(md_call("https://code.example.com/a"), "t1", page, False)
+    assert "example.com" in web_gate._neko_sites()
 
 
 def helper_event(title, url, result):
@@ -355,7 +432,7 @@ def test_waiting_challenge_is_forgotten_after_a_day(clock, monkeypatch, capsys):
 
 
 def test_google_in_neko_is_paced_as_a_search(clock):
-    google = neko_visit("https://www.google.com/search?q=mas+notice+626")
+    google = neko_visit("https://www.google.com/search?q=tide+tables")
     scholar = neko_visit("https://scholar.google.com/scholar?q=llm+evaluation")
     assert google.kind == scholar.kind == "search" and google.watched
     assert neko_visit("https://www.google.com/maps/place/x").kind == "read"
@@ -605,7 +682,7 @@ def searxng_event(**extra):
         "session_id": "s1",
         "tool_name": "mcp__searxng__searxng_web_search",
         "tool_use_id": "t1",
-        "tool_input": {"query": "usb dac"},
+        "tool_input": {"query": "garden hose"},
         **extra,
     }
 
@@ -627,7 +704,7 @@ def test_searxng_is_sent_to_google_in_neko_while_neko_is_up(clock, monkeypatch, 
     assert "https://www.google.com/search?q=" in denial
     curl = searxng_event(
         tool_name="Bash",
-        tool_input={"command": "curl -s 'http://localhost:8888/search?q=usb+dac'"},
+        tool_input={"command": "curl -s 'http://localhost:8888/search?q=garden+hose'"},
     )
     assert "Google in Neko" in searxng_denial(curl, monkeypatch, capsys)
 
@@ -642,7 +719,7 @@ def test_searxng_runs_when_neko_is_down_or_a_subagent_asks(clock, monkeypatch, c
 
 def test_searxng_runs_while_a_google_challenge_waits(clock, monkeypatch, capsys):
     monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
-    asked = "https://www.google.com/search?q=usb+dac"
+    asked = "https://www.google.com/search?q=garden+hose"
     challenged = neko_event(
         "navigate", asked, f"https://www.google.com/sorry/index?continue={asked}"
     )
@@ -658,8 +735,96 @@ def test_searxng_stands_in_for_a_while_after_a_failed_google_load(
     clock, monkeypatch, capsys
 ):
     monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
-    google = neko_visit("https://www.google.com/search?q=usb+dac")
+    google = neko_visit("https://www.google.com/search?q=garden+hose")
     web_gate.after_call(google, "g1", "Error: Timeout", failed=True)
     assert searxng_denial(searxng_event(), monkeypatch, capsys) is None
     clock.pause(web_gate.GOOGLE_RETRY_SECONDS + 1)
     assert searxng_denial(searxng_event(), monkeypatch, capsys)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd /tmp\ncurl https://shop.example.com/",
+        "timeout 20 curl https://shop.example.com/",
+        "timeout -s KILL 20 curl https://shop.example.com/",
+        "sudo -E curl https://shop.example.com/",
+        "env HTTPS_PROXY=http://127.0.0.1:1 curl https://shop.example.com/",
+        "time wget https://shop.example.com/",
+        "echo https://shop.example.com/ | xargs -n 1 curl",
+        "/usr/bin/curl https://shop.example.com/",
+        "for page in a b; do curl https://shop.example.com/$page; done",
+        "if curl -sf https://shop.example.com/; then echo up; fi",
+        'echo "got $(curl -s "https://shop.example.com/")"',
+        "echo it\\'s; curl https://shop.example.com/",
+        "cd x && curl https://shop.example.com/",
+        "x=$(curl -s https://shop.example.com/)",
+        'x="$(curl -s https://shop.example.com/ | jq .)"',
+        "sudo -u bob curl https://shop.example.com/",
+        "timeout -k 5 20 curl https://shop.example.com/",
+        "http_proxy= curl https://shop.example.com/",
+        "cat f | xargs -n1 curl https://shop.example.com/",
+        "curl \\\n  https://shop.example.com/",
+        'for u in a; do\n  curl https://shop.example.com/"$u"\ndone',
+        "{ curl https://shop.example.com/; }",
+        'echo "$((1+2))"; curl https://shop.example.com/; echo "done"',
+    ],
+)
+def test_a_fetch_command_is_seen_wherever_the_shell_runs_it(command):
+    call = web_gate.describe_call("Bash", {"command": command})
+    assert call.sites == ("example.com",)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "try: curl https://shop.example.com/"',
+        "git commit -m 'docs:\ncurl https://shop.example.com/'",
+        "ls  # then; curl https://shop.example.com/",
+        "cat ./curl-notes.md curl.log && echo https://shop.example.com/",
+        "rg curl docs/ && echo https://shop.example.com/",
+        "ssh host curl https://shop.example.com/",
+        "which curl && echo https://shop.example.com/",
+        "brew install curl && echo https://shop.example.com/",
+    ],
+)
+def test_curl_that_is_only_named_is_not_a_fetch(command):
+    assert web_gate.describe_call("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["\n" * 20000, "timeout\n" * 5000, "env" + " -a env" * 22 + " x"],
+    ids=["blank lines", "wrapper on every line", "options that read as wrappers"],
+)
+def test_a_long_command_is_read_quickly(command):
+    started = time.process_time()
+    web_gate.describe_call("Bash", {"command": command})
+    # Each takes milliseconds; the bound leaves room for a slow machine.
+    assert time.process_time() - started < 0.5
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "async (page) => { const r = page.request; return r.get('https://a.example') }",
+        "async (page) => page['request'].get('https://a.example')",
+        "async (page) => { const { request: r } = page; await r.get(url) }",
+        "async (page) => page.context().request\n  .get('https://a.example')",
+    ],
+)
+def test_the_request_client_under_another_name_is_refused(code):
+    assert web_gate.script_trick(code)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "async (page) => page.on('request', request => console.log(request.url()))",
+        "async (page) => page.route('**/*', route => route.request().url())",
+        "async (page) => page.waitForRequest(r => r.url().includes('/api/request'))",
+        "async (page) => page['request'].get('http://127.0.0.1:8771/q')",
+    ],
+)
+def test_request_events_and_route_handlers_stay_allowed(code):
+    assert web_gate.script_trick(code) is None
