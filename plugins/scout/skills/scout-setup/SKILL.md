@@ -10,8 +10,8 @@ Setup is a program, `scout setup`. Run it and relay what it prints; never do its
 
 1. **Preview.** Run `scout setup --plan` and show the user its `todo` lines. It changes nothing.
 2. **Set up.** Run `scout setup` in the background (`run_in_background`) and read its output when
-   it finishes: the first run downloads about 1 GB for Neko and up to 8 GB for the local model,
-   longer than a foreground call may last. It skips steps already done, so a rerun is safe.
+   it finishes: the first run downloads about 3.5 GB of container images and up to 8 GB for the
+   local model, longer than a foreground call may last. It skips steps already done, so a rerun is safe.
    - A `you:` line is a step only the user can do (install Docker or Node, start OrbStack). Give
      them that line as written, wait until they say it is done, then rerun `scout setup`.
    - A `FAIL` line stops setup. Run `scout doctor`, fix what it names if the fix is in scout's

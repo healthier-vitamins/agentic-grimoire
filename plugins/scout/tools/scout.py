@@ -629,7 +629,7 @@ def steps():
             "Web stack (SearXNG, Crawl4AI, Neko)",
             check_stack,
             apply_stack,
-            "build Neko and start the three containers (about 1 GB the first time)",
+            "build Neko and start the three containers (about 3.5 GB of images the first time)",
             {"any": "get Docker working as its line above says, then rerun"},
             reapply=True,
             needs_user=docker_missing,
