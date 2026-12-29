@@ -31,6 +31,9 @@ services:
     image: scout-neko:local
     restart: unless-stopped
     shm_size: 2gb
+    # A network of its own: the DevTools port has no password, so the other containers must not
+    # reach it.
+    networks: [neko]
     ports:
       - 127.0.0.1:8090:8080
       # Chrome's DevTools port, forwarded by socat inside the container (see neko/Dockerfile).
@@ -50,6 +53,9 @@ services:
       NEKO_WEBRTC_NAT1TO1: ${SCOUT_NEKO_IP:-127.0.0.1}
     volumes:
       - neko-profile:/home/neko/chrome-profile
+
+networks:
+  neko:
 
 volumes:
   searxng-cache:
