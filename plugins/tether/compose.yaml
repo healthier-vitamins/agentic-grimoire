@@ -1,0 +1,15 @@
+services:
+  hub:
+    build: .
+    container_name: tether-hub
+    ports:
+      - "127.0.0.1:8099:8000"
+    env_file: hub.env
+    volumes:
+      - ./devices.toml:/config/devices.toml:ro
+      - tether_data:/data
+    restart: unless-stopped
+
+volumes:
+  tether_data:
+    name: tether_data

@@ -1,0 +1,13 @@
+{
+  "name": "tether",
+  "description": "Search the web through your own computer from your other devices and apps: a small MCP server with sign-in by Tailscale or Cloudflare Access, set up by one command.",
+  "author": { "name": "healthier-vitamins" },
+  "license": "MIT",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Tether",
+    "shortDescription": "Your computer's search, from your other devices",
+    "category": "Productivity",
+    "capabilities": ["Instructions"]
+  }
+}

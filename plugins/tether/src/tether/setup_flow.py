@@ -1,0 +1,564 @@
+"""`tether setup`: ask what is not known yet, check each link, make what is missing.
+
+    answers ─▶ refuse what setup did not make ─▶ requirements ─▶ tether command ─▶ Cloudflare
+            ─▶ settings ─▶ services ─▶ tailscale serve ─▶ one real search ─▶ how to connect
+
+Each step looks before it acts: a rerun changes nothing that is already right, and a run
+that stopped half way carries on. With --plan every step only looks.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import os
+import secrets
+import shutil
+import socket
+import stat
+from pathlib import Path
+
+import httpx
+
+from tether import web_search as web_search_module
+from tether.answers import Answers, collect_answers
+from tether.cloudflare import CloudflareAPI, leftovers, publish
+from tether.doctor import (
+    check_hub,
+    check_nexus,
+    check_nexus_link,
+    check_program,
+    check_public_door,
+    check_tailnet,
+    check_web_facts,
+    hub_local_url,
+    nexus_url,
+)
+from tether.host import (
+    enable_and_restart,
+    is_active,
+    is_lingering,
+    remove_unit,
+    render_unit,
+    require_linux_with_systemd,
+    require_unit_path,
+    unit_source,
+)
+from tether.install import ROLES, ROLES_BY_MODE, Install, SetupError, write_private_file
+from tether.menu import ask
+from tether.probes import wait_until, web_search
+from tether.settings import settings_files
+from tether.tailscale import (
+    Tailnet,
+    read_tailnet,
+    resolve_address,
+    serve_off,
+    serve_on,
+    serve_target,
+)
+from tether.uv_tool import install_tool, source_digest, source_folder, tool_command
+
+__all__ = ["run_setup"]
+
+TEST_QUERY = "Python programming language official site"
+SEARCH_PROGRAMS = ("claude", "codex", "node", "docker")  # what web_facts runs on nexus
+SYSTEM_PATH_FOLDERS = ("/usr/local/bin", "/usr/bin", "/bin")
+HEALTH_WAIT_SECONDS = 60
+PUBLIC_WAIT_SECONDS = 90  # a new DNS name and tunnel take a moment
+
+
+def run_setup(
+    arguments: argparse.Namespace,
+    install: Install,
+    transport: httpx.BaseTransport | None = None,
+) -> int:
+    """0 done, 1 stopped at a fault, 130 the user left. `transport` stands in for Cloudflare."""
+    # taken out of the environment so that no program setup starts can see it
+    api_token = os.environ.pop("CLOUDFLARE_API_TOKEN", "")
+    try:
+        require_linux_with_systemd()
+        _refuse_what_setup_did_not_make(install)
+        answers = collect_answers(arguments, install)
+        setup = _Setup(install, answers, arguments.plan, api_token, transport)
+        setup.run()
+    except SetupError as error:
+        _say_stopped(str(error), error.you)
+        return 1
+    except OSError as error:
+        _say_stopped(str(error), "")
+        return 1
+    except KeyboardInterrupt:
+        print("\nLeft setup. Run `tether setup` again to carry on.")
+        return 130
+    return 0
+
+
+def _say_stopped(message: str, you: str) -> None:
+    print(f"  FAIL  {message}")
+    if you:
+        print(f"        you: {you}")
+    print("Setup stopped here. Fix this and run `tether setup` again.")
+
+
+def _refuse_what_setup_did_not_make(install: Install) -> None:
+    foreign = install.foreign_files()
+    for role in ROLES:
+        source = unit_source(install.unit(role))
+        is_elsewhere = source and Path(source).resolve() != install.unit_path(role).resolve()
+        if is_elsewhere:
+            foreign.append(Path(source))
+    if foreign:
+        found = ", ".join(str(path) for path in foreign)
+        raise SetupError(
+            f"a tether that setup did not make is already here: {found}. Nothing was changed.",
+            you="keep using it, or move those files away yourself before running setup",
+        )
+
+
+class _Setup:
+    """One run. `run` is the whole flow; each method is one step, and only looks under --plan."""
+
+    def __init__(
+        self,
+        install: Install,
+        answers: Answers,
+        is_plan: bool,
+        api_token: str,
+        transport: httpx.BaseTransport | None,
+    ):
+        self.install = install
+        self.answers = answers
+        self.is_plan = is_plan
+        self.api_token = api_token
+        self.transport = transport
+        self.roles = ROLES_BY_MODE[answers.mode]
+        self.tailnet: Tailnet | None = None
+        self.command = ""
+        self.new_secret = secrets.token_urlsafe(32)  # used only when none is saved
+
+    def run(self) -> None:
+        heading = "What `tether setup` would do" if self.is_plan else "tether setup"
+        print(f"{heading} ({self.answers.mode}, {self.install.config_dir})")
+        self.check_requirements()
+        self.remember_answers()
+        self.install_command()
+        if "cloudflared" in self.roles:
+            self.publish_on_cloudflare()
+        self.write_settings()
+        self.start_services()
+        self.set_tailnet_door()
+        self.try_one_search()
+        self.say_what_is_left_at_cloudflare()
+        self.say_how_to_connect()
+
+    def check_requirements(self) -> None:
+        """Everything that could stop setup, before it changes anything."""
+        self._say("ok", "uv", check_program("uv"))
+        require_unit_path(Path.home())
+        require_unit_path(tool_command())
+        if "nexus" in self.roles:
+            self._say("ok", "scout", check_web_facts())
+        if "cloudflared" in self.roles:
+            self._say("ok", "cloudflared", check_program("cloudflared"))
+        if self.answers.mode != "cloudflare":
+            self.tailnet = check_tailnet(self.answers.mode)
+            self._say("ok", "Tailscale", f"connected ({self.tailnet.address})")
+        if self.answers.mode == "split-home":
+            address = resolve_address(self.answers.server)
+            self._say("ok", "server", f"{self.answers.server} is at {address}")
+        if self.answers.mode == "tailscale":
+            self._require_free_serve_port()
+        self._require_no_other_command()
+        for role, address, port in self._listening_ports():
+            is_taken = not is_active(self.install.unit(role)) and not _is_port_free(address, port)
+            if is_taken:
+                variable = f"TETHER_SETUP_{role.upper()}_PORT"
+                raise SetupError(
+                    f"port {port} on {address} is already in use",
+                    you=f"stop what uses it, or rerun with {variable}=<another port>",
+                )
+        if is_lingering():
+            self._say("ok", "linger", "services keep running after logout")
+        else:
+            self._say("todo", "linger", "services will stop when you log out")
+            print("        you: run `loginctl enable-linger`")
+
+    def _require_no_other_command(self) -> None:
+        command = tool_command()
+        is_ours = "installed_source" in self.install.read_state()
+        if source_folder() and command.exists() and not is_ours:
+            raise SetupError(
+                f"{command} is already there and setup did not install it",
+                you="remove it yourself, e.g. `uv tool uninstall tether`, then rerun",
+            )
+
+    def _require_free_serve_port(self) -> None:
+        """The port is free, or holds the entry an earlier run recorded as ours."""
+        assert self.tailnet is not None
+        port = self.install.serve_port
+        found, _ = serve_target(port, self.tailnet.dns_name)
+        state = self.install.read_state()
+        is_ours = (state.get("served_port"), state.get("served_target")) == (port, found)
+        if found and not is_ours:
+            raise SetupError(
+                f"tailscale serve port {port} already forwards to {found}",
+                you="rerun with TETHER_SETUP_SERVE_PORT=<another port>",
+            )
+
+    def _listening_ports(self) -> list[tuple[str, str, int]]:
+        """(role, address, port) each server of this mode will listen on."""
+        ports = []
+        if "nexus" in self.roles:
+            address = "127.0.0.1"
+            if self.answers.mode == "split-home" and self.tailnet:
+                address = self.tailnet.address
+            ports.append(("nexus", address, self.install.nexus_port))
+        if "hub" in self.roles:
+            ports.append(("hub", "127.0.0.1", self.install.hub_port))
+        return ports
+
+    def remember_answers(self) -> None:
+        """First write of all: it marks the config folder as setup's own."""
+        if self.is_plan:
+            return
+        self.install.write_state(
+            mode=self.answers.mode,
+            owner=self.answers.owner,
+            server=self.answers.server,
+            ports=self.install.ports,
+        )
+
+    def install_command(self) -> None:
+        """`uv tool install` gives a command that stays when the plugin updates."""
+        command = tool_command()
+        self.command = str(command)
+        state = self.install.read_state()
+        source = source_folder()
+        if source is None:
+            if not command.is_file():
+                raise SetupError(
+                    "the tether command is not installed",
+                    you="run `bin/tether setup` from the tether plugin folder",
+                )
+            self._say("ok", "tether command", self.command)
+            return
+        digest = source_digest(source)
+        if command.exists() and state.get("installed_source") == digest:
+            self._say("ok", "tether command", self.command)
+        elif self.is_plan:
+            self._say("would", "tether command", f"`uv tool install` from {source}")
+        else:
+            # said first, so a stop during the install leaves the command known as ours
+            self.install.write_state(installed_source="", command=self.command)
+            install_tool(source)
+            self.install.write_state(installed_source=digest)
+            self._say("done", "tether command", self.command)
+
+    def publish_on_cloudflare(self) -> None:
+        state = self.install.read_state()
+        url = f"https://{self.answers.hostname}/mcp"
+        wanted = [self.answers.hostname, self.answers.owner, self.install.hub_port]
+        is_published = state.get("published") == wanted and self.install.token_path.is_file()
+        if is_published and not self.api_token:
+            self._say("ok", "Cloudflare", f"{url} is already published")
+            return
+        if self.is_plan:
+            self._say(
+                "would",
+                "Cloudflare",
+                f"make a tunnel, an Access app and a DNS name for {url}; needs an API token",
+            )
+            return
+        token = self.api_token or ask(
+            "Cloudflare API token (hidden, used once, not saved)",
+            "the CLOUDFLARE_API_TOKEN variable",
+            secret=True,
+        )
+        published = publish(
+            CloudflareAPI(token, self.transport),
+            self.install.name,
+            self.answers.hostname,
+            self.answers.owner,
+            self.install.hub_port,
+            made=state.get("cloudflare_made", {}),
+            save_made=lambda made: self.install.write_state(cloudflare_made=made),
+        )
+        write_private_file(self.install.token_path, published.tunnel_token + "\n")
+        self.install.write_state(
+            hostname=self.answers.hostname,
+            team_domain=published.team_domain,
+            mcp_audience=published.mcp_audience,
+            published=wanted,
+        )
+        self._say("done", "Cloudflare", f"{url}, only {self.answers.owner} may sign in")
+
+    def write_settings(self) -> None:
+        files = settings_files(self.install, self.answers, self.tailnet, self.new_secret)
+        for path, content in files.items():
+            is_current = (
+                path.is_file()
+                and path.read_text() == content
+                and stat.S_IMODE(path.stat().st_mode) == 0o600
+            )
+            if is_current:
+                self._say("ok", path.name, str(path))
+            elif self.is_plan:
+                self._say("would", path.name, f"write {path} (mode 600)")
+            else:
+                write_private_file(path, content)
+                self._say("done", path.name, f"wrote {path} (mode 600)")
+
+    def start_services(self) -> None:
+        for role in ROLES:
+            if role in self.roles:
+                self._start_service(role)
+            elif self.install.unit_path(role).is_file():
+                self._remove_service(role)
+        if self.is_plan:
+            return
+        if "nexus" in self.roles:
+            self._wait_for("nexus", lambda: check_nexus(nexus_url(self.install)))
+        if "hub" in self.roles:
+            self._wait_for("hub", lambda: check_hub(hub_local_url(self.install)))
+
+    def _start_service(self, role: str) -> None:
+        """Restarts only when the unit, its settings or the installed code changed."""
+        unit = self.install.unit(role)
+        path = self.install.unit_path(role)
+        state = self.install.read_state()
+        text = self._unit_text(role, state)
+        settings_path = self.install.token_path
+        if role != "cloudflared":
+            settings_path = self.install.env_path(role)
+        settings = settings_path.read_text() if settings_path.is_file() else ""
+        fingerprint = hashlib.sha256(
+            f"{text}{settings}{state.get('installed_source', '')}".encode()
+        ).hexdigest()
+        running = state.get("running", {})
+        is_current = (
+            path.is_file()
+            and path.read_text() == text
+            and running.get(unit) == fingerprint
+            and is_active(unit)
+        )
+        if is_current:
+            self._say("ok", unit, "running")
+            return
+        if self.is_plan:
+            self._say("would", unit, f"write {path} and start it")
+            return
+        write_private_file(path, text)
+        enable_and_restart(unit)
+        self.install.write_state(running=running | {unit: fingerprint})
+        self._say("done", unit, "started")
+
+    def _unit_text(self, role: str, state: dict) -> str:
+        if role == "cloudflared":
+            command = [
+                shutil.which("cloudflared") or "cloudflared",
+                "--no-autoupdate",
+                "tunnel",
+                "run",
+                "--token-file",
+                str(self.install.token_path),
+            ]
+            return render_unit("tether tunnel to Cloudflare", command)
+        search_path = ""
+        if role == "nexus":
+            search_path = _search_path(state.get("search_path", ""))
+            if not self.is_plan:
+                self.install.write_state(search_path=search_path)
+        return render_unit(
+            f"tether {role}", [self.command, role], self.install.env_path(role), search_path
+        )
+
+    def _remove_service(self, role: str) -> None:
+        unit = self.install.unit(role)
+        if self.is_plan:
+            self._say("would", unit, "stop and remove it; this mode does not use it")
+            return
+        remove_unit(unit, self.install.unit_path(role))
+        self._say("done", unit, "removed; this mode does not use it")
+
+    def _wait_for(self, name: str, check) -> None:
+        def is_healthy() -> bool:
+            try:
+                check()
+            except SetupError:
+                return False
+            return True
+
+        wait_until(is_healthy, HEALTH_WAIT_SECONDS)
+        self._say("ok", name, check())  # raises with the reason if it never came up
+
+    def set_tailnet_door(self) -> None:
+        """Leaves the one `tailscale serve` entry this mode needs, and none of our old ones.
+
+        An entry is ours when the state holds its port and target, e.g.
+        served_port=8099, served_target="http://127.0.0.1:8098".
+        """
+        state = self.install.read_state()
+        port, target = state.get("served_port"), state.get("served_target")
+        wanted = None
+        if self.answers.mode == "tailscale":
+            wanted = (self.install.serve_port, self._hub_target())
+        if port and target and (port, target) != wanted:
+            self._remove_serve_entry(port, target)
+        if wanted:
+            self._add_serve_entry(*wanted)
+
+    def _remove_serve_entry(self, port: int, target: str) -> None:
+        dns_name = (self.tailnet or read_tailnet()).dns_name
+        found, is_named = serve_target(port, dns_name)
+        if found == target:
+            if self.is_plan:
+                self._say("would", "tailscale serve", f"turn port {port} off")
+                return
+            if not is_named:
+                serve_on(port, target)  # `off` only finds an entry under the present name
+            serve_off(port)
+            self._say("done", "tailscale serve", f"port {port} off")
+        if not self.is_plan:
+            self.install.write_state(served_port=None, served_target=None)
+
+    def _add_serve_entry(self, port: int, target: str) -> None:
+        assert self.tailnet is not None
+        found, is_named = serve_target(port, self.tailnet.dns_name)
+        if found == target and is_named:
+            self._say("ok", "tailscale serve", f"port {port} forwards to the hub")
+        elif self.is_plan:
+            self._say("would", "tailscale serve", f"forward port {port} to the hub")
+        else:
+            # written first, so a stop between the two still leaves the entry known as ours
+            self.install.write_state(served_port=port, served_target=target)
+            serve_on(port, target)
+            self._say("done", "tailscale serve", f"port {port} forwards to the hub")
+
+    def _hub_target(self) -> str:
+        return f"http://127.0.0.1:{self.install.hub_port}"
+
+    def try_one_search(self) -> None:
+        """One real search, through the front door where setup can sign in there."""
+        if self.is_plan:
+            self._say("would", "test search", f"run one search for {TEST_QUERY!r}")
+            return
+        print("        running one real search; this can take a few minutes")
+        if self.answers.mode == "tailscale":
+            assert self.tailnet is not None
+            url = f"http://{self.tailnet.dns_name}:{self.install.serve_port}/mcp"
+            self._search_through(url, lambda: web_search(url, TEST_QUERY))
+        elif self.answers.mode == "split-home":
+            # nexus admits only the server, so the search runs in this process
+            def search_here() -> str:
+                search = web_search_module.owners_search(web_search_module.DEFAULT_WEB_FACTS_PATH)
+                return asyncio.run(search(TEST_QUERY, 3))
+
+            self._search_through("scout", search_here)
+        else:
+            settings = self.install.read_env("hub")
+            url = settings["TETHER_NEXUS_URL"]
+            check_nexus_link(self.install)
+            self._search_through(
+                url, lambda: web_search(url, TEST_QUERY, settings["TETHER_NEXUS_SECRET"])
+            )
+        if "cloudflared" in self.roles:
+            self._check_public_door()
+
+    def _search_through(self, door: str, search) -> None:
+        try:
+            reply = search()
+        except Exception as error:  # the MCP client raises many kinds, some grouped
+            raise SetupError(
+                f"the test search through {door} failed ({type(error).__name__}: {error})",
+                you=f"read why with `journalctl --user -n 50 -u '{self.install.name}-*'`"
+                " (on the home computer for nexus), fix it, then run `tether setup` again",
+            ) from None
+        if "http" not in reply:
+            raise SetupError(
+                f"the test search through {door} found no links: {reply[:300]}",
+                you="run `scout doctor`, then `tether setup` again",
+            )
+        link_count = sum(1 for line in reply.splitlines() if line.startswith("http"))
+        self._say("ok", "test search", f"{link_count} links through {door}")
+
+    def _check_public_door(self) -> None:
+        def is_open() -> bool:
+            try:
+                check_public_door(self.answers.hostname, self.transport)
+            except SetupError:
+                return False
+            return True
+
+        wait_until(is_open, PUBLIC_WAIT_SECONDS)
+        self._say("ok", "front door", check_public_door(self.answers.hostname, self.transport))
+
+    def say_what_is_left_at_cloudflare(self) -> None:
+        """Once, after a change away from Cloudflare. Setup deletes nothing there."""
+        published = self.install.read_state().get("published")
+        if "cloudflared" in self.roles or not published:
+            return
+        hostname = published[0]
+        self._say("todo", "Cloudflare", f"still there: {leftovers(self.install.name, hostname)}")
+        print(f"        you: if no other computer now serves {hostname}, delete them in the")
+        print(f"             dashboard; then run `rm {self.install.token_path}`")
+        if not self.is_plan:
+            self.install.write_state(published=None)
+
+    def say_how_to_connect(self) -> None:
+        if self.is_plan:
+            print("Nothing was changed.")
+            return
+        if self.answers.mode == "split-home":
+            settings = self.install.read_env("nexus")
+            address, port = settings["TETHER_NEXUS_BIND"], settings["TETHER_NEXUS_PORT"]
+            print("Home computer is ready. Now set up the server:")
+            print("  you: run `tether setup --mode split-server` there and paste this secret line.")
+            print("       (The first time, run `bin/tether` from the plugin folder there.)")
+            print(f"tether-pair:{address}:{port}:{settings['TETHER_NEXUS_SECRET']}")
+            return
+        if self.answers.mode == "tailscale":
+            assert self.tailnet is not None
+            url = f"http://{self.tailnet.dns_name}:{self.install.serve_port}/mcp"
+        else:
+            url = f"https://{self.answers.hostname}/mcp"
+        print("tether is ready. To use it from Claude Code:")
+        print(f"  claude mcp add --scope user --transport http {self.install.name} {url}")
+        if self.answers.mode == "tailscale":
+            print(f"It works from devices signed in to your tailnet as {self.answers.owner}.")
+            return
+        print(f"Then type /mcp in Claude Code and sign in as {self.answers.owner}.")
+        print("In claude.ai: Customize > Connectors > Add > Custom > Web, paste the URL,")
+        print(f"then Connect and sign in as {self.answers.owner}.")
+
+    def _say(self, status: str, name: str, detail: str) -> None:
+        print(f"  {status:<5} {name}: {detail}", flush=True)
+
+
+def _search_path(saved: str) -> str:
+    """PATH for nexus's service, which starts with a bare one and needs the search programs.
+
+    The saved PATH is kept while it still finds everything this shell finds, so a rerun from
+    another shell changes nothing. A plugin's cache folder moves on update, so none is used.
+    """
+    folders = []
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        if folder and "/plugins/cache/" not in folder:
+            folders.append(folder)
+    found = {}
+    for program in SEARCH_PROGRAMS:
+        path = shutil.which(program, path=os.pathsep.join(folders))
+        if path:
+            found[program] = str(Path(path).parent)
+    if saved and all(shutil.which(program, path=saved) for program in found):
+        return saved
+    wanted = [*found.values(), str(Path.home() / ".local/bin"), *SYSTEM_PATH_FOLDERS]
+    return os.pathsep.join(dict.fromkeys(wanted))
+
+
+def _is_port_free(address: str, port: int) -> bool:
+    with socket.socket() as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((address, port))
+        except OSError:
+            return False
+    return True

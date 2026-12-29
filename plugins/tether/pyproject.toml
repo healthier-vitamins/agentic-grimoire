@@ -1,0 +1,40 @@
+[project]
+name = "tether"
+version = "0.1.0"
+description = "Search the web through your own computer from your other devices and apps: a small MCP server with sign-in by Tailscale or Cloudflare Access, set up by one command."
+requires-python = ">=3.13"
+dependencies = [
+    "mcp==2.3.0",
+    "pyjwt[crypto]>=2.10",
+    "cryptography>=44",
+    "uvicorn>=0.34",
+    "httpx>=0.28",
+    "httpx2>=2.18",
+    "pydantic>=2.14",
+]
+
+[project.scripts]
+tether = "tether.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.25", "ruff>=0.9", "pyright>=1.1.390"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests", "src"]
+addopts = "--doctest-modules --ignore=tests/fakes.py"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.13"

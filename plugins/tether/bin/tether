@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs tether from this plugin folder, so `tether setup` works before anything is installed.
+# setup then installs a `tether` command of its own, which stays when the plugin updates.
+command -v uv >/dev/null 2>&1 || {
+  echo "tether needs uv: https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
+}
+root=$(cd "$(dirname "$0")/.." && pwd)
+TETHER_SOURCE="$root" exec uvx --refresh-package tether --from "$root" tether "$@"
