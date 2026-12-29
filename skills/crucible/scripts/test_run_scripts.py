@@ -316,12 +316,13 @@ def run_script(*arguments, stdin=""):
                           capture_output=True, text=True)
 
 
-def hook_output(tmp_path, *command_outputs):
+def hook_output(tmp_path, *command_outputs, **more_input):
     transcript = tmp_path / "chat.jsonl"
     lines = [json.dumps({"type": "tool_result", "content": output}) for output in command_outputs]
     # json.dumps above writes "type": "tool_result"; Claude Code writes the same value, unspaced.
     transcript.write_text("\n".join(lines), encoding="utf-8")
-    hook_input = json.dumps({"session_id": "s1", "transcript_path": str(transcript), "source": "compact"})
+    hook_input = {"session_id": "s1", "transcript_path": str(transcript), "source": "compact"}
+    hook_input = json.dumps(hook_input | more_input)
     result = run_script("run_link.py", "reload", stdin=hook_input)
     assert (result.returncode, result.stderr) == (0, "")
     return result.stdout
@@ -377,6 +378,13 @@ def test_the_round_check_links_the_chat(run_folder, tmp_path):
 
 def test_a_chat_still_planning_gets_the_rules(tmp_path):
     assert "Phase 1" in hook_output(tmp_path, run_script("run_link.py", "start").stdout)
+
+
+def test_a_subagent_of_a_linked_chat_gets_nothing(run_folder, tmp_path):
+    link = run_script("run_link.py", "start", str(run_folder)).stdout
+    assert hook_output(tmp_path, link, agent_id="a1") == ""
+    # `claude --agent` sets a type on the main chat, which is still the orchestrator.
+    assert hook_output(tmp_path, link, agent_type="reviewer") != ""
 
 
 def test_a_chat_without_an_open_run_gets_nothing(run_folder, tmp_path):
