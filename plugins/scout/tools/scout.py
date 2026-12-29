@@ -271,6 +271,10 @@ def check_docker():
     return True, f"Docker {output}"
 
 
+def docker_missing():
+    return not check_docker()[0]
+
+
 def mac_docker_hint():
     for app, start in (("OrbStack", "open -a OrbStack"), ("Docker", "open -a Docker")):
         if Path(f"/Applications/{app}.app").exists():
@@ -626,7 +630,9 @@ def steps():
             check_stack,
             apply_stack,
             "build Neko and start the three containers (about 1 GB the first time)",
+            {"any": "get Docker working as its line above says, then rerun"},
             reapply=True,
+            needs_user=docker_missing,
         ),
         Step(
             "MCP servers in Claude",
