@@ -2,6 +2,7 @@
 
 import os
 import select
+import shutil
 import sys
 import termios
 import tty
@@ -62,7 +63,9 @@ def _arrow_menu(title: str, options: list[tuple[str, str]]) -> str:
 def _draw(options: list[tuple[str, str]], selected: int) -> None:
     for position, (_, label) in enumerate(options):
         pointer = ">" if position == selected else " "
-        print(f"\x1b[2K {pointer} {label}")  # clear the line, then write it again
+        # cut: a wrapped option takes two rows, and the redraw counts one for each
+        line = f" {pointer} {label}"[: shutil.get_terminal_size().columns - 1]
+        print(f"\x1b[2K{line}")  # clear the line, then write it again
     sys.stdout.flush()
 
 
