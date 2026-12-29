@@ -89,11 +89,36 @@ def test_context_tokens_reads_last_usage(tmp_path):
     assert context_size.context_tokens(transcript) == 302_005
 
 
+def test_context_tokens_reads_codex_last_call_not_the_running_total(tmp_path):
+    def token_count(info):
+        return {"type": "event_msg", "payload": {"type": "token_count", "info": info}}
+
+    usage = {"input_tokens": 27_000, "cached_input_tokens": 26_000}
+    lines = [
+        token_count(
+            {"total_token_usage": {"input_tokens": 900_000}, "last_token_usage": usage}
+        ),
+        token_count(None),
+        token_count({"total_token_usage": {"input_tokens": 900_000}}),
+        {"type": "response_item", "payload": {"type": "message", "usage": {}}},
+    ]
+    transcript = tmp_path / "rollout.jsonl"
+    text = "\n".join(json.dumps(line) for line in lines)
+    transcript.write_text(text + '\n{"payload": {"type": "token_count", "in')
+    assert context_size.context_tokens(transcript) == 27_000
+
+
 def test_subagent_reads_its_own_transcript(tmp_path):
     main_transcript = tmp_path / "abc.jsonl"
     assert context_size.transcript_of(str(main_transcript), "a9") == (
         tmp_path / "abc" / "subagents" / "agent-a9.jsonl"
     )
+
+
+def test_codex_subagent_is_handed_its_own_transcript(monkeypatch, tmp_path):
+    monkeypatch.setenv("SCOUT_HOST", "codex")
+    rollout = tmp_path / "rollout-a9.jsonl"
+    assert context_size.transcript_of(str(rollout), "a9") == rollout
 
 
 def test_spill_folder_keeps_newest_under_limit(monkeypatch):
