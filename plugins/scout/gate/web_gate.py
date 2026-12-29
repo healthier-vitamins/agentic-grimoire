@@ -90,18 +90,32 @@ BLOCK_PAGE_MAX_CHARS = (
     3000  # real block pages are short; long pages that mention "429" are not
 )
 
-BLOCK_SIGNAL = re.compile(
-    r"captcha|verify you are human|are you a robot|request unsuccessful|incapsula"
-    r"|just a moment\.\.\.|cf-chl|attention required|too many requests|\b429\b"
-    r"|access denied|\b403\b|prove your humanity",
-    re.IGNORECASE,
-)
+# A block is told by the status a tool reports or by the wording of a challenge page. A
+# 429 or 403 inside content is as often a price or an id, and "hCaptcha" is any page that
+# names one.
+# shortcut: a short answer that quotes this wording, or ends on a line holding only 403
+# or 429, still counts; read the status from a response field once the hooks give one
+# for every tool.
+#
 # Anti-bot defences, as opposed to a plain rate limit: a site that shows one to an
 # automated reader joins the Neko-only list, where the user can solve it.
 BOT_CHALLENGE = re.compile(
-    r"captcha|verify you are human|are you a robot|prove your humanity|cf-chl"
-    r"|just a moment\.\.\.|attention required|incapsula|request unsuccessful"
-    r"|perimeterx|datadome|anti-bot",
+    r"verify(ing)? (that )?you are (a )?human|are you a (human|robot)|prove your humanity"
+    r"|just a moment\.\.\.|attention required!|sorry, you have been blocked"
+    r"|request unsuccessful|blocked by anti-bot|unusual traffic from your computer"
+    r"|press (&|and) hold to confirm|please (complete|solve) (the|this) "
+    r"(security check|captcha)"
+    # Markers from a challenge page's source.
+    r"|cf[-_]chl|captcha-delivery\.com|px-captcha|_incapsula_resource|incapsula incident",
+    re.IGNORECASE,
+)
+BLOCK_SIGNAL = re.compile(
+    BOT_CHALLENGE.pattern + r"|too many requests|access denied|403 forbidden"
+    r"|\b(HTTP(/[\d.]+)?|status([ _]?code)?|error)[\"':\s(]*(403|429)\b"
+    r'|"code": (403|429), "codeText"'  # WebFetch's answer
+    r"|you are being rate limited"  # Cloudflare 1015: a rate limit, not a challenge
+    # The status alone on the last line, as `curl -w '%{http_code}'` prints it.
+    r"|(?<![^\n])[ \t]*(403|429)([ \t]+[\w.+-]+/[\w.+-]+(;[^\n]*)?)?\s*\Z",
     re.IGNORECASE,
 )
 # Neko page text is shaped by the agent's own script, which may print words like
@@ -145,9 +159,17 @@ SCRIPT_TRICKS = [
         "drives a tab other than its own page, which the gate does not hold",
     ),
 ]
+# page.request and context.request fetch pages on their own, under any name. A
+# `.request(` call is a route's or a response's own request and stays allowed.
+# shortcut: reads the script as text to catch mistakes, so a computed name
+# (page['req' + 'uest']) passes and any property named `request` is refused; parse the
+# script if either happens.
 PAGE_REQUEST = re.compile(
-    r"\.request\s*\.\s*(get|post|put|patch|delete|head|fetch)\s*\(\s*"
-    r"(['\"`](?P<url>[^'\"`]*))?"
+    r"(?:[\w)\]](?:\n\s*)?\??\.\s*request\b(?!\s*\()"  # page.request
+    r"|\[\s*['\"`]request['\"`]\s*\]"  # page['request']
+    r"|\{[^{}]*\brequest\b[^{}]*\}\s*=(?![=>]))"  # const { request: client } = page
+    r"(?:\s*\??\.\s*(?:get|post|put|patch|delete|head|fetch)\s*\(\s*"
+    r"(?:['\"`](?P<url>[^'\"`]*))?)?"  # a direct call to a local address is allowed
 )
 NEKO_TOOLS = {
     "mcp__neko-browser__browser_navigate",
@@ -186,14 +208,38 @@ NEKO_CURRENT_TAB = re.compile(
 NEKO_RESULT_SECTION = re.compile(
     r"^### Result\n(.*?)(?=^### |\Z)", re.MULTILINE | re.DOTALL
 )
-FETCH_COMMAND = re.compile(r"(^|[;&|(]\s*)(curl|wget|condense-url)\s")
+# curl, wget or condense-url where a command starts: a new line, after ; & | ( or a loop
+# word, behind a wrapper such as `timeout 20`, or by its full path.
+# Each part stays on its line and reads one way only: a second way makes a long command
+# take seconds, or forever, to reject.
+# shortcut: a pattern, not a shell parser, to catch mistakes: `bash -c 'curl ...'` and
+# unlisted wrappers pass, and a heredoc's lines are read as commands; parse the command
+# if either matters.
+FETCH_COMMAND = re.compile(
+    r"(?:^|[;&|(`]|[{!]\s|\b(?:do|then|else|if|elif|while|until)\s)[ \t]*"
+    r"(?:(?:\w+=[^\s;&|]*"
+    r"|(?:sudo|env|time|timeout|xargs|nohup|nice)"
+    # The wrapper's own options. A word after one is its value, unless it is a command.
+    r"(?:[ \t]+(?:\d[^\s;&|]*|\{\}|-[^\s;&|]+(?:[ \t]+"
+    r"(?!(?:curl|wget|condense-url|sudo|env|time|timeout|xargs|nohup|nice)\b)"
+    r"[A-Za-z_]\w*)?))*"
+    r")[ \t]+)*"
+    r"(?:[^\s;&|(`]*/)?(?:curl|wget|condense-url)(?![\w./-])",
+    re.MULTILINE,
+)
+# Text the shell does not run as written: an escaped character, a quoted string, a comment.
+SHELL_TEXT = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|\$\([^()]*\)|\$(?!\([^(])|[^"\\$])*"|(?<![^\s;&|()])#[^\n]*""",
+    re.DOTALL,
+)
+SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")  # runs even inside double quotes
 URL_IN_COMMAND = re.compile(r"https?://[^\s'\"<>|;)]+")
 LOCAL_SEARXNG_SEARCH = re.compile(r"(localhost|127\.0\.0\.1):8888/search\b")
 PRIVATE_HOST = re.compile(
     r"^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\."
     r"|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$)|\.(local|internal|lan)$"
 )
-SECOND_LEVEL_LABELS = {"co", "com", "net", "org", "gov", "edu", "ac"}  # shopee.com.sg
+SECOND_LEVEL_LABELS = {"co", "com", "net", "org", "gov", "edu", "ac"}  # example.co.uk
 TRACKING_PARAM = re.compile(r"^(utm_|fbclid$|gclid$)")
 LIVE_COPY_HINT = (
     'If the user needs it live (prices, news), call mcp__crawl4ai__md with c: "live".'
@@ -208,7 +254,7 @@ _pause = time.sleep
 @dataclass(frozen=True)
 class WebCall:
     kind: str  # "search" or "read"
-    sites: tuple[str, ...]  # sites the call reaches, e.g. ("shopee.com.sg",)
+    sites: tuple[str, ...]  # sites the call reaches, e.g. ("example.com",)
     url: str | None  # the page read, which sets its cache lifetime
     label: str  # what to call it in messages: the URL or the search
     cache_key: str | None  # None: never served from or stored in the cache
@@ -616,12 +662,33 @@ def describe_call(tool_name, tool_input):
     if tool_name == "WebFetch":
         return _read_call([tool_input.get("url")], None)
     command = tool_input.get("command", "") if tool_name == "Bash" else ""
-    if FETCH_COMMAND.search(command):
+    if _runs_a_fetch(command):
         if LOCAL_SEARXNG_SEARCH.search(command):
             return WebCall("search", (), None, "SearXNG search via curl", None)
         # Decoding finds a target URL passed to a local proxy, e.g. Crawl4AI's ?url=.
         return _read_call(URL_IN_COMMAND.findall(unquote(command)), None)
     return None
+
+
+def _runs_a_fetch(command):
+    """Whether the shell would run curl, wget or condense-url, as opposed to naming one.
+
+    >>> _runs_a_fetch("for page in a b; do timeout 20 /usr/bin/curl $page; done")
+    True
+    >>> _runs_a_fetch('echo "then run curl"  # or: wget')
+    False
+    """
+    return bool(FETCH_COMMAND.search(SHELL_TEXT.sub(_what_the_shell_runs, command)))
+
+
+def _what_the_shell_runs(match):
+    """What is left of one piece of SHELL_TEXT: a double-quoted string keeps its $(...)."""
+    text = match.group()
+    if text.startswith("\\"):
+        return " " if text[1] in "'\"\n" else text[1]
+    if text.startswith('"'):
+        return " ".join(SUBSTITUTION.findall(text))
+    return " "
 
 
 def before_call(call, tool_use_id, max_wait=MAX_WAIT_SECONDS):
