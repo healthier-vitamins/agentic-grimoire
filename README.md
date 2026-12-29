@@ -205,8 +205,10 @@ codex plugin add scout@agentic-grimoire
 Then, in Claude Code, run `/scout-setup`, or in a terminal:
 
 ```sh
-~/.claude/plugins/cache/agentic-grimoire/scout/*/bin/scout setup --plan   # preview, changes nothing
-~/.claude/plugins/cache/agentic-grimoire/scout/*/bin/scout setup          # do it; safe to rerun
+# the newest installed version: an update leaves the old folders beside it
+scout=$(ls -t ~/.claude/plugins/cache/agentic-grimoire/scout/*/bin/scout | head -1)
+"$scout" setup --plan   # preview, changes nothing
+"$scout" setup          # do it; safe to rerun
 ```
 
 Setup detects the OS and chip (Linux or macOS, Intel or Apple) and installs to match. It stops at
