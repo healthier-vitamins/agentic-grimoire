@@ -60,7 +60,7 @@ def build_nexus_app(config: NexusConfig, web_search: WebSearch) -> "CallerCheck"
 
         async def web_search_tool(query: str, ctx: Context, max_results: int = 5) -> str:
             """Search with Google in Neko, Claude and Codex at once; one section per search."""
-            logger.info("web_search %r", query)
+            logger.info("web_search")  # not the query: the hub's call log is the one record
             return await run_with_pings(web_search(query, max_results), ctx.report_progress)
 
         mcp.add_tool(web_search_tool, name="web_search")
