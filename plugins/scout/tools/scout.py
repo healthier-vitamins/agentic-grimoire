@@ -911,7 +911,8 @@ def pick_sites(sites, arguments):
 
 def open_in_neko(url):
     request = urllib.request.Request(
-        f"http://127.0.0.1:9222/json/new?{urllib.parse.quote(url, safe=':/?=&')}",
+        # The whole address is DevTools' query string, so a bare & or # would cut it short.
+        f"http://127.0.0.1:9222/json/new?{urllib.parse.quote(url, safe='')}",
         method="PUT",
     )
     with urllib.request.urlopen(request, timeout=10):
