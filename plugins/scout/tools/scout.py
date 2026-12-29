@@ -837,11 +837,18 @@ def print_next_steps(blocked, plan_only):
             print(
                 "In Codex, run /hooks once and trust scout's hooks; Codex runs no plugin hook until you do."
             )
+        print(viewer_line())
     names = ", ".join(site["name"] for site in catalog())
     print(
         f"\nSign in to sites in Neko (optional): `scout setup signin` opens the login pages for {names}."
     )
     print(f"Add your own sites: {ROOT / 'signin' / 'README.md'}")
+
+
+def viewer_line():
+    """Where to watch Neko and where its password is kept; never the password itself."""
+    viewer = read_config().get("neko", {}).get("viewer_url", "http://localhost:8090")
+    return f"Neko viewer: {viewer} (any name, admin password in {NEKO_ENV})"
 
 
 def catalog():
@@ -955,8 +962,7 @@ def doctor():
         print(
             f"  {'warn' if step.optional else 'FAIL'}  {step.name}: {detail}\n        fix: {fix}"
         )
-    viewer = read_config().get("neko", {}).get("viewer_url", "http://localhost:8090")
-    print(f"\nNeko viewer: {viewer} (any name, admin password in {NEKO_ENV})")
+    print(f"\n{viewer_line()}")
     if not LOCAL_CATALOG.exists():
         print(
             f"Your own sign-in sites: none yet. Add them as described in {ROOT / 'signin' / 'README.md'}"
