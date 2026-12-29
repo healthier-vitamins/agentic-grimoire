@@ -1,0 +1,201 @@
+import json
+from dataclasses import replace
+
+import httpx
+import pytest
+
+from tests.conftest import (
+    FAILING_QUERY,
+    NEXUS_TOKEN,
+    OWNER,
+    PHONE_TOKEN,
+    SLOW_QUERY,
+    free_port,
+    mcp_session,
+    serving,
+    text_of,
+    write_devices,
+)
+from tether import nexus_client, nexus_server
+from tether.hub import Hub, build_app
+
+
+async def test_stranger_gets_401_on_every_path(stack, access):
+    stranger = {"Cf-Access-Jwt-Assertion": access.token("mcp-aud", email="someone@else.com")}
+    unknown_device = access.device_headers("nobody.access")
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        assert (await client.post("/mcp")).status_code == 401
+        assert (await client.post("/agent/mcp")).status_code == 401
+        assert (await client.get("/")).status_code == 401
+        assert (await client.post("/mcp", headers=stranger)).status_code == 401
+        assert (await client.post("/agent/mcp", headers=unknown_device)).status_code == 401
+
+
+async def test_owner_searches_through_nexus_and_one_line_is_logged(stack, access):
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        assert [tool.name for tool in (await session.list_tools()).tools] == ["web_search"]
+        result = await session.call_tool("web_search", {"query": "kopi near me"})
+    assert text_of(result) == "1. Result for kopi near me"
+    logged = [
+        json.loads(line)
+        for line in (stack.config.data_dir / "calls.jsonl").read_text().splitlines()
+    ]
+    assert len(logged) == 1
+    assert (logged[0]["caller"], logged[0]["device"], logged[0]["outcome"]) == (
+        OWNER,
+        "nexus",
+        "ok",
+    )
+
+
+async def test_device_runs_only_what_its_may_call_lists(stack, access):
+    async with mcp_session(
+        f"{stack.hub_url}/agent/mcp", access.device_headers(PHONE_TOKEN)
+    ) as session:
+        assert [tool.name for tool in (await session.list_tools()).tools] == ["web_search"]
+        assert text_of(await session.call_tool("web_search", {"query": "q"})) == "1. Result for q"
+
+    async with mcp_session(
+        f"{stack.hub_url}/agent/mcp", access.device_headers(NEXUS_TOKEN)
+    ) as session:
+        assert (await session.list_tools()).tools == [], "nexus has no may_call entries"
+        refused = await session.call_tool("web_search", {"query": "q"})
+    assert text_of(refused) == "nexus may not call web_search."
+    assert stack.search.queries == ["q"], "the refused call never reached nexus"
+    logged = (stack.config.data_dir / "calls.jsonl").read_text().splitlines()
+    assert [json.loads(line)["caller"] for line in logged] == ["phone", "nexus"]
+
+
+async def test_removing_a_device_from_devices_toml_cuts_it_off(stack, access):
+    write_devices(stack.config.devices_path, phone_may_call=[], include_phone=False)
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        response = await client.post("/agent/mcp", headers=access.device_headers(PHONE_TOKEN))
+    assert response.status_code == 401
+
+
+async def test_stopped_nexus_answers_offline(tmp_path, access):
+    from tests.conftest import AGENT_AUD, MCP_AUD, TEAM_DOMAIN, free_port, serving
+    from tether.hub import HubConfig, build_app
+
+    devices_path = tmp_path / "devices.toml"
+    write_devices(devices_path, phone_may_call=[])
+    hub_port = free_port()
+    config = HubConfig(
+        TEAM_DOMAIN,
+        OWNER,
+        MCP_AUD,
+        AGENT_AUD,
+        devices_path,
+        tmp_path,
+        f"http://127.0.0.1:{free_port()}/mcp",
+        "s",
+    )
+    async with (
+        serving(build_app(config, access.verifier), hub_port),
+        mcp_session(f"http://127.0.0.1:{hub_port}/mcp", access.owner_headers()) as session,
+    ):
+        result = await session.call_tool("web_search", {"query": "q"})
+    assert text_of(result) == "nexus is offline."
+    assert json.loads((tmp_path / "calls.jsonl").read_text())["outcome"] == "offline"
+
+
+@pytest.mark.parametrize("path", ["/mcp", "/agent/mcp"])
+async def test_valid_token_for_the_other_path_is_refused(stack, access, path):
+    wrong = access.device_headers(PHONE_TOKEN) if path == "/mcp" else access.owner_headers()
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        assert (await client.post(path, headers=wrong)).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"query": ""},
+        {"query": "   "},
+        {"query": "q", "max_results": -1},
+        {"query": "q", "max_results": 11},
+    ],
+)
+async def test_bad_search_input_is_an_error_and_never_reaches_nexus(stack, access, arguments):
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        result = await session.call_tool("web_search", arguments)
+    assert result.is_error
+    assert stack.search.queries == []
+
+
+async def test_a_failing_search_on_nexus_is_an_error_and_logged_as_one(stack, access):
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        result = await session.call_tool("web_search", {"query": FAILING_QUERY})
+    assert result.is_error
+    assert "nexus error" in text_of(result)
+    logged = json.loads((stack.config.data_dir / "calls.jsonl").read_text())
+    assert logged["outcome"] == "error"
+
+
+async def test_a_slow_search_outlives_the_silence_limit_and_tells_the_caller(
+    stack, access, monkeypatch
+):
+    monkeypatch.setattr(nexus_server, "PING_SECONDS", 0.1)
+    monkeypatch.setattr(nexus_client, "SILENCE_LIMIT_SECONDS", 0.6)
+    messages = []
+
+    async def on_ping(progress, total, message):
+        messages.append(message)
+
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        result = await session.call_tool(
+            "web_search", {"query": SLOW_QUERY}, progress_callback=on_ping
+        )
+    assert text_of(result) == f"1. Result for {SLOW_QUERY}"
+    assert messages[0] == "Still searching: 0 s so far, at most 240 s more."
+
+
+async def test_a_stuck_search_is_stopped_at_the_limit(stack, access, monkeypatch):
+    monkeypatch.setattr(nexus_server, "PING_SECONDS", 0.1)
+    monkeypatch.setattr(nexus_server, "SEARCH_LIMIT_SECONDS", 0.3)
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        result = await session.call_tool("web_search", {"query": SLOW_QUERY})
+    assert result.is_error
+    assert "the search was stuck, so nexus stopped it" in text_of(result)
+    logged = json.loads((stack.config.data_dir / "calls.jsonl").read_text())
+    assert logged["outcome"] == "error"
+
+
+async def test_a_silent_nexus_is_given_up_on(stack, access, monkeypatch):
+    monkeypatch.setattr(nexus_server, "PING_SECONDS", 60)
+    monkeypatch.setattr(nexus_client, "SILENCE_LIMIT_SECONDS", 0.5)
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        result = await session.call_tool("web_search", {"query": SLOW_QUERY})
+    assert result.is_error
+    assert "nexus went silent for 0.5 s before web_search finished" in text_of(result)
+    logged = json.loads((stack.config.data_dir / "calls.jsonl").read_text())
+    assert logged["outcome"] == "stopped"
+
+
+async def test_a_nexus_that_breaks_off_the_call_is_reported_with_the_reason(stack, access):
+    hub_port = free_port()
+    config = replace(stack.config, nexus_secret="not the one nexus knows")
+    async with (
+        serving(build_app(config, access.verifier), hub_port),
+        mcp_session(f"http://127.0.0.1:{hub_port}/mcp", access.owner_headers()) as session,
+    ):
+        result = await session.call_tool("web_search", {"query": "q"})
+    assert result.is_error
+    assert "nexus broke off the call (Server returned an error response)" in text_of(result)
+
+
+@pytest.mark.parametrize("token", [b"\xff\xfe", b"a.\xff.c", b"not a token"])
+async def test_a_token_header_of_bad_bytes_gets_401(stack, token):
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        for path in ("/mcp", "/agent/mcp"):
+            headers = [(b"Cf-Access-Jwt-Assertion", token)]
+            assert (await client.post(path, headers=headers)).status_code == 401
+
+
+def test_the_owner_email_is_matched_whatever_its_case(stack, access):
+    token = access.token("mcp-aud", email="Owner@Example.com").encode()
+
+    admitted = Hub(stack.config).admit(
+        "/mcp", [(b"cf-access-jwt-assertion", token)], access.verifier
+    )
+
+    assert admitted == "owner"
