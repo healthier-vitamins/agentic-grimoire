@@ -11,6 +11,7 @@ import jwt
 __all__ = ["AccessDenied", "AccessVerifier", "SigningKeys"]
 
 SIGNING_ALGORITHM = "RS256"
+KEY_FETCH_TIMEOUT_SECONDS = 5  # PyJWT waits 30 s for Cloudflare's keys by itself
 
 
 class AccessDenied(Exception):
@@ -35,7 +36,9 @@ class AccessVerifier:
 
     def __init__(self, team_domain: str, signing_keys: SigningKeys | None = None):
         self.issuer = f"https://{team_domain}"
-        self.signing_keys = signing_keys or jwt.PyJWKClient(f"{self.issuer}/cdn-cgi/access/certs")
+        self.signing_keys = signing_keys or jwt.PyJWKClient(
+            f"{self.issuer}/cdn-cgi/access/certs", timeout=KEY_FETCH_TIMEOUT_SECONDS
+        )
 
     def verify(self, token: str | None, audience: str) -> dict[str, Any]:
         if not token:

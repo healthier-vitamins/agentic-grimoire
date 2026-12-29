@@ -15,6 +15,7 @@ Each caller sees and may run only the tools its permissions allow, and every cal
 log line.
 """
 
+import asyncio
 import email.errors
 import email.header
 import os
@@ -287,7 +288,10 @@ class AccessGate:
             await self.app(scope, receive, send)
             return
         try:
-            scope["tether_caller"] = self.hub.admit(scope["path"], scope["headers"], self.verifier)
+            # in a thread: the check may fetch Cloudflare's keys, which must not stop other calls
+            scope["tether_caller"] = await asyncio.to_thread(
+                self.hub.admit, scope["path"], scope["headers"], self.verifier
+            )
         except AccessDenied:
             await send(
                 {
