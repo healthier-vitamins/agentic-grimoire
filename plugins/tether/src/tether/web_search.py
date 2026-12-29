@@ -38,6 +38,10 @@ def owners_search(web_facts_path: Path = DEFAULT_WEB_FACTS_PATH):
         item = {"id": f"tether:{query}", "queries": [query], "ask": None}
         discovery = await asyncio.to_thread(web_facts.discover, item, live=True)
         await asyncio.to_thread(web_facts.log_union, item, discovery, "tether")
+        if any(state["status"] == "unavailable" for state in discovery["providers"].values()):
+            # scout asks once per process whether Claude and Codex are signed in, and nexus runs
+            # for weeks: forget a "no", so that signing in counts from the next search on
+            web_facts.native_unavailable.cache_clear()
         return format_sections(discovery, query, max_results)
 
     return search
