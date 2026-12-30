@@ -259,11 +259,16 @@ class WebCall:
     label: str  # what to call it in messages: the URL or the search
     cache_key: str | None  # None: never served from or stored in the cache
     watched: bool = False  # Neko: the user can step in, so challenges go to them
+    malformed: bool = (
+        False  # the address in `url` names no site, so nothing can pace it
+    )
 
 
 @dataclass(frozen=True)
 class Refusal:
-    decision: str  # "google_first", "resting", "cached", "neko_only", or "busy"
+    decision: (
+        str  # "malformed", "google_first", "resting", "cached", "neko_only", or "busy"
+    )
     message: str
 
 
@@ -643,6 +648,12 @@ def _helper_gave_up(report):
 
 def describe_call(tool_name, tool_input):
     """What a tool call does on the network, or None when it reaches no outside site."""
+    if (
+        tool_name != "Bash"
+    ):  # a command may hold a pattern that only looks like an address
+        for url in [tool_input.get("url"), *(tool_input.get("urls") or [])]:
+            if url and _is_malformed(url):
+                return WebCall("read", (), url, url, None, malformed=True)
     if tool_name == "mcp__searxng__searxng_web_search":
         label = f'search "{tool_input.get("query", "")}"'
         return WebCall("search", (), None, label, _cache_key(tool_name, tool_input))
@@ -666,7 +677,8 @@ def describe_call(tool_name, tool_input):
         if LOCAL_SEARXNG_SEARCH.search(command):
             return WebCall("search", (), None, "SearXNG search via curl", None)
         # Decoding finds a target URL passed to a local proxy, e.g. Crawl4AI's ?url=.
-        return _read_call(URL_IN_COMMAND.findall(unquote(command)), None)
+        urls = URL_IN_COMMAND.findall(unquote(command))
+        return _read_call([url for url in urls if not _is_malformed(url)], None)
     return None
 
 
@@ -695,7 +707,8 @@ def before_call(call, tool_use_id, max_wait=MAX_WAIT_SECONDS):
     """Refuse the call with a message, or wait until it may start and return None."""
     asked_at = _clock()
     refusal = (
-        _google_first_refusal(call)
+        _malformed_refusal(call)
+        or _google_first_refusal(call)
         or _resting_refusal(call)
         or _cache_refusal(call)
         or _neko_only_refusal(call)
@@ -755,6 +768,35 @@ def _read_call(urls, cache_key, watched=False):
     return WebCall("read", sites, public_urls[0], public_urls[0], cache_key, watched)
 
 
+def _is_malformed(url):
+    """Whether a web address names no site, though a browser may repair it and go there.
+
+    An address of another kind, such as about:blank or file:, is not a web address.
+
+    >>> _is_malformed("https://[example.com/page"), _is_malformed("https:///example.com")
+    (True, True)
+    >>> _is_malformed("example.com/page"), _is_malformed("example.com:443/page")
+    (True, True)
+    >>> _is_malformed("https://example.com:80a/"), _is_malformed("[example.com")
+    (True, True)
+    >>> _is_malformed("https://example.com/page"), _is_malformed("about:blank")
+    (False, False)
+    >>> _is_malformed("localhost/page"), _is_malformed("http://[::1]:8000/")
+    (False, False)
+    """
+    try:
+        parts = urlsplit(url.strip())
+        _ = parts.port  # raises when it is not a number
+        if parts.scheme in ("http", "https"):
+            return not parts.hostname
+        # "example.com:443/page" reads as a scheme, but no real scheme here holds a dot
+        if parts.scheme and "." not in parts.scheme:
+            return False
+        return not _is_private(f"http://{url.strip().lstrip('/')}")
+    except ValueError:
+        return True
+
+
 def _is_private(url):
     return bool(PRIVATE_HOST.search(urlsplit(url).hostname or "localhost"))
 
@@ -795,6 +837,16 @@ def _normalize_url(url):
 
 
 # --- before the call: Google first, resting sites, cache hits, pacing ---------------
+
+
+def _malformed_refusal(call):
+    if not call.malformed:
+        return None
+    return Refusal(
+        "malformed",
+        f"{call.url} is not a whole web address, so the web gate cannot tell which site "
+        f"it reaches. Give the full address, such as https://example.com/page.",
+    )
 
 
 def _google_first_refusal(call):

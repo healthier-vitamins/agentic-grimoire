@@ -828,3 +828,31 @@ def test_the_request_client_under_another_name_is_refused(code):
 )
 def test_request_events_and_route_handlers_stay_allowed(code):
     assert web_gate.script_trick(code) is None
+
+
+@pytest.mark.parametrize(
+    "tool, tool_input",
+    [
+        ("mcp__crawl4ai__md", {"url": "https://[example.com/page"}),
+        ("mcp__crawl4ai__crawl", {"urls": ["https://example.org/", "https:///a"]}),
+        ("mcp__neko-browser__browser_navigate", {"url": "example.com/page"}),
+        ("WebFetch", {"url": "https://example.com:80a/"}),
+    ],
+)
+def test_a_malformed_address_is_refused_with_the_way_out(tool, tool_input, clock):
+    call = web_gate.describe_call(tool, tool_input)
+    refusal = web_gate.before_call(call, "t1")
+    assert "not a whole web address" in refusal
+    assert "https://example.com/page" in refusal
+
+
+@pytest.mark.parametrize("url", ["about:blank", "localhost:3000", "http://127.0.0.1/x"])
+def test_a_local_or_blank_page_still_passes_the_gate_unpaced(url):
+    navigate = "mcp__neko-browser__browser_navigate"
+    assert web_gate.describe_call(navigate, {"url": url}) is None
+
+
+def test_a_pattern_in_a_command_does_not_hide_the_address_it_fetches():
+    command = "curl -s https://example.com/a | grep -o 'https://[a-z]*/b'"
+    call = web_gate.describe_call("Bash", {"command": command})
+    assert call.sites == ("example.com",)
