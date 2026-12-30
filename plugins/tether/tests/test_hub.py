@@ -1,11 +1,13 @@
 import asyncio
 import json
+import logging
 import threading
 from dataclasses import replace
 
 import anyio
 import httpx
 import pytest
+from mcp.server.streamable_http import StreamableHTTPServerTransport
 
 from tests.conftest import (
     FAILING_QUERY,
@@ -22,6 +24,17 @@ from tests.conftest import (
 from tether import nexus_client, nexus_server
 from tether.hub import Hub, build_app
 
+INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    },
+}
+
 
 async def test_stranger_gets_401_on_every_path(stack, access):
     stranger = {"Cf-Access-Jwt-Assertion": access.token("mcp-aud", email="someone@else.com")}
@@ -36,7 +49,10 @@ async def test_stranger_gets_401_on_every_path(stack, access):
 
 async def test_owner_searches_through_nexus_and_one_line_is_logged(stack, access):
     async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
-        assert [tool.name for tool in (await session.list_tools()).tools] == ["web_search"]
+        assert [tool.name for tool in (await session.list_tools()).tools] == [
+            "web_search",
+            "read_page",
+        ]
         result = await session.call_tool("web_search", {"query": "kopi near me"})
     assert text_of(result) == "1. Result for kopi near me"
     logged = [
@@ -49,6 +65,16 @@ async def test_owner_searches_through_nexus_and_one_line_is_logged(stack, access
         "nexus",
         "ok",
     )
+
+
+async def test_owner_reads_a_page_through_nexus(stack, access):
+    page = "https://example.com/kopi"
+    async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
+        assert text_of(await session.call_tool("read_page", {"url": page})) == f"Text of {page}"
+        refused = await session.call_tool("read_page", {"url": "file:///etc/passwd"})
+    assert refused.is_error
+    logged = (stack.config.data_dir / "calls.jsonl").read_text().splitlines()
+    assert [json.loads(line)["tool"] for line in logged] == ["read_page"]
 
 
 async def test_device_runs_only_what_its_may_call_lists(stack, access):
@@ -149,7 +175,7 @@ async def test_a_slow_search_outlives_the_silence_limit_and_tells_the_caller(
             "web_search", {"query": SLOW_QUERY}, progress_callback=on_ping
         )
     assert text_of(result) == f"1. Result for {SLOW_QUERY}"
-    assert messages[0] == "Still searching: 0 s so far, at most 240 s more."
+    assert messages[0] == "Still working: 0 s so far, at most 240 s more."
 
 
 async def test_a_stuck_search_is_stopped_at_the_limit(stack, access, monkeypatch):
@@ -158,7 +184,7 @@ async def test_a_stuck_search_is_stopped_at_the_limit(stack, access, monkeypatch
     async with mcp_session(f"{stack.hub_url}/mcp", access.owner_headers()) as session:
         result = await session.call_tool("web_search", {"query": SLOW_QUERY})
     assert result.is_error
-    assert "the search was stuck, so nexus stopped it" in text_of(result)
+    assert "it was stuck, so nexus stopped it" in text_of(result)
     logged = json.loads((stack.config.data_dir / "calls.jsonl").read_text())
     assert logged["outcome"] == "error"
 
@@ -281,3 +307,31 @@ async def test_nexus_logs_no_query_text(stack, access, caplog):
 
     logged = [record.getMessage() for record in caplog.records if record.name.startswith("tether")]
     assert "web_search" in logged and not any("kopi" in message for message in logged)
+
+
+async def test_a_client_that_leaves_during_its_last_message_leaves_no_traceback(
+    stack, access, monkeypatch, caplog
+):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
+    check_headers = StreamableHTTPServerTransport._validate_request_headers
+
+    async def close_after_the_check(transport, request, send) -> bool:
+        is_valid = await check_headers(transport, request, send)
+        await transport.terminate()  # as when the DELETE lands between the check and the hand-over
+        return is_valid
+
+    headers = access.owner_headers() | {"Accept": "application/json, text/event-stream"}
+    async with httpx.AsyncClient(headers=headers) as client:
+        opened = await client.post(f"{stack.hub_url}/mcp", json=INITIALIZE)
+        client.headers["mcp-session-id"] = opened.headers["mcp-session-id"]
+        monkeypatch.setattr(
+            StreamableHTTPServerTransport, "_validate_request_headers", close_after_the_check
+        )
+        cancel: dict[str, object] = {"jsonrpc": "2.0", "method": "notifications/cancelled"}
+        cancel["params"] = {"requestId": 1}
+        answer = await client.post(f"{stack.hub_url}/mcp", json=cancel)
+
+    assert answer.status_code == 202
+    assert "a client closed its session" in caplog.text
+    assert "Traceback" not in caplog.text, caplog.text

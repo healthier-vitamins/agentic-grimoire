@@ -12,6 +12,7 @@ from .conftest import (
     NEXUS_SECRET,
     OWNER,
     FakeSearch,
+    fake_page,
     free_port,
     mcp_session,
     serving,
@@ -43,7 +44,7 @@ async def hub_url(tmp_path) -> AsyncIterator[str]:
         tailscale_host=HOST,
     )
     async with (
-        serving(build_nexus_app(nexus_config, FakeSearch()), nexus_port),
+        serving(build_nexus_app(nexus_config, FakeSearch(), fake_page), nexus_port),
         serving(build_app(hub_config), hub_port),
     ):
         yield f"http://127.0.0.1:{hub_port}"
@@ -60,7 +61,10 @@ async def test_the_login_is_matched_whatever_its_case(hub_url):
     headers = OWN_HEADERS | {"Tailscale-User-Login": OWNER.upper()}
 
     async with mcp_session(f"{hub_url}/mcp", headers) as session:
-        assert [tool.name for tool in (await session.list_tools()).tools] == ["web_search"]
+        assert [tool.name for tool in (await session.list_tools()).tools] == [
+            "web_search",
+            "read_page",
+        ]
 
 
 @pytest.mark.parametrize(

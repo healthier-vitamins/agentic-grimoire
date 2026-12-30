@@ -1,6 +1,6 @@
 # tether
 
-Search the web through your own computer from your other devices and apps. A small MCP server
+Search the web and read public pages through your own computer from your other devices and apps. A small MCP server
 (the **hub**) signs you in and asks **nexus** to run the search. Nexus is the name tether gives
 your home computer: the one whose signed-in browser, Claude and Codex do the searching, through
 [Scout](../scout).
@@ -41,6 +41,11 @@ codex plugin marketplace add healthier-vitamins/agentic-grimoire
 codex plugin add tether@agentic-grimoire
 tether=$(ls -t ~/.codex/plugins/cache/agentic-grimoire/tether/*/bin/tether | head -1)
 ```
+
+Tether offers two tools: `web_search`, and `read_page`, which returns the text of one public page
+through Scout's Crawl4AI and web gate, cut at 20,000 characters. It refuses addresses in your home
+network and on your tailnet. A setup made before `read_page` offers only search until you add it
+to `offers` in `devices.toml`: `offers = ["web_search", "read_page"]`.
 
 A menu asks which setup you want (arrows and Enter; `q` leaves). Every answer is also a flag:
 `--mode`, `--email`, `--hostname`, `--server`, `--pairing`. A `you:` line is a step only you can
@@ -132,7 +137,7 @@ cause. `tether setup --plan` shows what setup would change.
 | `~/.config/tether/` | `nexus.env`, `hub.env`, `devices.toml`, `cloudflared.token` (all mode 600), `setup.json`, the call log in `data/` |
 | `~/.config/systemd/user/tether-*.service` | `nexus`, `hub`, and `cloudflared` services |
 
-The call log keeps every search and who made it, cancelled ones too, and nothing ever deletes
+The call log keeps every search and page read and who made it, cancelled ones too, and nothing ever deletes
 it. Delete `data/calls.jsonl` yourself when you want it gone.
 
 Ports: hub 127.0.0.1:8098, nexus 8765, `tailscale serve` 8099. If one is taken, setup says
@@ -166,7 +171,7 @@ This is for running the hub yourself instead of through `setup`.
 Then `docker compose up -d --build`. The call log (`calls.jsonl`) lives on the `tether_data`
 volume. `tether nexus` reads these environment variables (setup's service loads them from
 `~/.config/tether/nexus.env`): `TETHER_NEXUS_BIND` (the Tailscale address), `TETHER_NEXUS_PORT`,
-`TETHER_HUB_ADDRESS`, `TETHER_NEXUS_SECRET` and `TETHER_CAPABILITIES` (`web_search`). Restart
+`TETHER_HUB_ADDRESS`, `TETHER_NEXUS_SECRET` and `TETHER_CAPABILITIES` (`web_search read_page`). Restart
 nexus before deploying a newer hub: the hub gives up on a nexus that sends nothing for 20 s.
 
 The tunnel in front of a hand-run hub needs one rule for each path you use, then
@@ -178,7 +183,7 @@ service token in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers
 
 1. In Cloudflare, create a service token and add it to the `/agent` Access application's policy.
 2. Add a table to `devices.toml` with the token's client id, the tools it `offers` and the
-   tools it `may_call` (`"nexus.web_search"`). The hub reads the file on every request.
+   tools it `may_call` (`"nexus.web_search"`, `"nexus.read_page"`). The hub reads the file on every request.
 
 To revoke it, delete its table (its next call gets 401) and delete the token in Cloudflare.
 

@@ -8,7 +8,7 @@ from tether.tailscale import Tailnet, own_host, resolve_address
 
 __all__ = ["settings_files"]
 
-DEVICES_TOML = '[nexus]\nservice_token = ""\noffers = ["web_search"]\n'
+DEVICES_TOML = '[nexus]\nservice_token = ""\noffers = ["web_search", "read_page"]\n'
 
 
 def settings_files(
@@ -51,7 +51,7 @@ def _nexus_settings(
         "TETHER_NEXUS_PORT": str(install.nexus_port),
         "TETHER_HUB_ADDRESS": hub_address,
         "TETHER_NEXUS_SECRET": secret,
-        "TETHER_CAPABILITIES": "web_search",
+        "TETHER_CAPABILITIES": "web_search read_page",
     }
 
 

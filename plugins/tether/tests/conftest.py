@@ -67,7 +67,7 @@ def access() -> Access:
 
 
 def write_devices(path: Path, *, phone_may_call: list[str], include_phone: bool = True) -> None:
-    text = f'[nexus]\nservice_token = "{NEXUS_TOKEN}"\noffers = ["web_search"]\n'
+    text = f'[nexus]\nservice_token = "{NEXUS_TOKEN}"\noffers = ["web_search", "read_page"]\n'
     if include_phone:
         text += (
             f'[phone]\nservice_token = "{PHONE_TOKEN}"\nmay_call = {phone_may_call!r}\n'.replace(
@@ -92,6 +92,10 @@ class FakeSearch:
         if query == SLOW_QUERY:
             await asyncio.sleep(1)
         return f"1. Result for {query}"
+
+
+async def fake_page(url: str) -> str:
+    return f"Text of {url}"
 
 
 @asynccontextmanager
@@ -126,7 +130,7 @@ async def stack(tmp_path, access) -> AsyncIterator[Stack]:
     nexus_port, hub_port = free_port(), free_port()
     search = FakeSearch()
     nexus_config = NexusConfig(
-        "127.0.0.1", nexus_port, "127.0.0.1", NEXUS_SECRET, frozenset({"web_search"})
+        "127.0.0.1", nexus_port, "127.0.0.1", NEXUS_SECRET, frozenset({"web_search", "read_page"})
     )
     hub_config = HubConfig(
         TEAM_DOMAIN,
@@ -139,7 +143,7 @@ async def stack(tmp_path, access) -> AsyncIterator[Stack]:
         NEXUS_SECRET,
     )
     async with (
-        serving(build_nexus_app(nexus_config, search), nexus_port),
+        serving(build_nexus_app(nexus_config, search, fake_page), nexus_port),
         serving(build_app(hub_config, access.verifier), hub_port),
     ):
         yield Stack(f"http://127.0.0.1:{hub_port}", search, hub_config)

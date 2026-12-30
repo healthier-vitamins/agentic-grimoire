@@ -6,7 +6,8 @@ It binds to nexus's Tailscale address only. CallerCheck admits the server's addr
 shared secret; other apps on the server share that address, hence the secret. A tool runs only
 if this machine's own config switches it on, so nexus can refuse even if the hub is compromised.
 
-While a search runs, nexus pings the hub with how long it has taken and when it gives up.
+While a search or a page read runs, nexus pings the hub with how long it has taken and when it
+gives up.
 """
 
 import asyncio
@@ -23,6 +24,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from tether.closed_sessions import serve_leaving_clients
+
 __all__ = ["CallerCheck", "NexusConfig", "build_nexus_app"]
 
 logger = logging.getLogger("tether.nexus")
@@ -32,6 +35,7 @@ PING_SECONDS = 5
 SEARCH_LIMIT_SECONDS = 240
 
 type WebSearch = Callable[[str, int], Awaitable[str]]
+type ReadPage = Callable[[str], Awaitable[str]]
 type ReportProgress = Callable[[float, float | None, str | None], Awaitable[None]]
 
 
@@ -41,7 +45,7 @@ class NexusConfig:
     port: int
     hub_address: str  # the server's Tailscale address, the only caller
     secret: str
-    capabilities: frozenset[str]  # switched on here, e.g. {"web_search"}
+    capabilities: frozenset[str]  # switched on here, e.g. {"web_search", "read_page"}
 
     @classmethod
     def from_env(cls) -> "NexusConfig":
@@ -54,7 +58,9 @@ class NexusConfig:
         )
 
 
-def build_nexus_app(config: NexusConfig, web_search: WebSearch) -> "CallerCheck":
+def build_nexus_app(
+    config: NexusConfig, web_search: WebSearch, read_page: ReadPage
+) -> "CallerCheck":
     mcp = MCPServer("tether-nexus")
     if "web_search" in config.capabilities:
 
@@ -64,6 +70,14 @@ def build_nexus_app(config: NexusConfig, web_search: WebSearch) -> "CallerCheck"
             return await run_with_pings(web_search(query, max_results), ctx.report_progress)
 
         mcp.add_tool(web_search_tool, name="web_search")
+    if "read_page" in config.capabilities:
+
+        async def read_page_tool(url: str, ctx: Context) -> str:
+            """Read the text of one public web page."""
+            logger.info("read_page")
+            return await run_with_pings(read_page(url), ctx.report_progress)
+
+        mcp.add_tool(read_page_tool, name="read_page")
     app = mcp.streamable_http_app(
         # The Host header is nexus's Tailscale address; CallerCheck is the check.
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
@@ -71,13 +85,13 @@ def build_nexus_app(config: NexusConfig, web_search: WebSearch) -> "CallerCheck"
     return CallerCheck(app, config.hub_address, config.secret)
 
 
-async def run_with_pings(search: Awaitable[str], report_progress: ReportProgress) -> str:
-    """Runs the search, reporting every PING_SECONDS, and gives up at SEARCH_LIMIT_SECONDS.
+async def run_with_pings(work: Awaitable[str], report_progress: ReportProgress) -> str:
+    """Runs a search or a page read, reporting every PING_SECONDS, up to SEARCH_LIMIT_SECONDS.
 
-    A search it gives up on may finish in its thread; web-facts' own timeouts end it.
+    Work it gives up on may finish in its thread; web-facts' own timeouts end it.
     """
     started = time.monotonic()
-    running = asyncio.ensure_future(search)
+    running = asyncio.ensure_future(work)
     try:
         while True:
             finished, _ = await asyncio.wait({running}, timeout=PING_SECONDS)
@@ -85,11 +99,11 @@ async def run_with_pings(search: Awaitable[str], report_progress: ReportProgress
                 return running.result()
             elapsed = time.monotonic() - started
             if elapsed >= SEARCH_LIMIT_SECONDS:
-                raise ToolError(f"the search was stuck, so nexus stopped it after {elapsed:.0f} s.")
+                raise ToolError(f"it was stuck, so nexus stopped it after {elapsed:.0f} s.")
             await report_progress(
                 elapsed,
                 SEARCH_LIMIT_SECONDS,
-                f"Still searching: {elapsed:.0f} s so far,"
+                f"Still working: {elapsed:.0f} s so far,"
                 f" at most {SEARCH_LIMIT_SECONDS - elapsed:.0f} s more.",
             )
     finally:
@@ -116,7 +130,7 @@ class CallerCheck:
         if not hmac.compare_digest(authorization, self.expected_header):
             await _respond(send, 401)
             return
-        await self.app(scope, receive, send)
+        await serve_leaving_clients(self.app, scope, receive, send)
 
 
 async def _respond(send: Send, status: int) -> None:

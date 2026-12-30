@@ -12,6 +12,7 @@ from tether.doctor import run_doctor
 from tether.hub import HubConfig, build_app
 from tether.install import Install, SetupError
 from tether.nexus_server import NexusConfig, build_nexus_app
+from tether.page_reader import owners_page_reader
 from tether.setup_flow import run_setup
 from tether.web_search import owners_search
 
@@ -37,7 +38,7 @@ def main() -> None:
         _run_hub()
     else:
         nexus = NexusConfig.from_env()
-        app = build_nexus_app(nexus, owners_search())
+        app = build_nexus_app(nexus, owners_search(), owners_page_reader())
         uvicorn.run(app, host=nexus.bind_address, port=nexus.port)
 
 

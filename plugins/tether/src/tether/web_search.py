@@ -48,17 +48,18 @@ def owners_search(web_facts_path: Path = DEFAULT_WEB_FACTS_PATH):
 
 
 def format_sections(discovery: dict, query: str, max_results: int) -> str:
-    """One section per search, in web-facts' order: yours, Claude, Codex.
+    """One section per search, in web-facts' order: yours, Claude, Codex. Claude's search gives no
+    text per page, only one summary of them all, which goes above its links.
 
     >>> hits = {
     ...     "yours": {"q": [{"title": "Kopi", "url": "https://w.org/Kopi", "snippet": "Coffee."}]},
-    ...     "claude": {"q": []},
-    ...     "codex": {"q": [{"title": "Kopi", "url": "https://w.org/Kopi", "snippet": ""}]},
+    ...     "claude": {"q": [{"title": "Kopi", "url": "https://w.org/Kopi", "summary": "Strong."}]},
+    ...     "codex": {"q": []},
     ... }
     >>> providers = {
     ...     "yours": {"status": "ok", "queries": [{"query": "q", "status": "ok", "tier": "neko"}]},
-    ...     "claude": {"status": "failed", "queries": [{"query": "q", "reason": "failed: slow"}]},
-    ...     "codex": {"status": "ok", "queries": [{"query": "q", "status": "ok"}]},
+    ...     "claude": {"status": "ok", "queries": [{"query": "q", "status": "ok"}]},
+    ...     "codex": {"status": "failed", "queries": [{"query": "q", "reason": "failed: slow"}]},
     ... }
     >>> print(format_sections({"hits": hits, "providers": providers}, "q", 5))
     ## Google in Neko
@@ -67,11 +68,13 @@ def format_sections(discovery: dict, query: str, max_results: int) -> str:
     Coffee.
     <BLANKLINE>
     ## Claude (native WebSearch)
-    failed: slow
+    Strong.
     <BLANKLINE>
-    ## Codex (native web search)
     1. Kopi
     https://w.org/Kopi
+    <BLANKLINE>
+    ## Codex (native web search)
+    failed: slow
     """
     sections = []
     for search_name, state in discovery["providers"].items():
@@ -80,13 +83,15 @@ def format_sections(discovery: dict, query: str, max_results: int) -> str:
         if run.get("tier") == "searxng" and "reason" in run:
             title += f" (fallback: {run['reason']})"
         hits = discovery["hits"][search_name][query][:max_results]
+        summary = one_line(next((hit["summary"] for hit in hits if hit.get("summary")), ""))
         if state["status"] != "ok":
             reason = run.get("reason", "no reason given").removeprefix(f"{state['status']}: ")
             body = f"{state['status']}: {one_line(reason)}"
         elif not hits:
             body = "No results."
         else:
-            body = "\n\n".join(_hit_block(number, hit) for number, hit in enumerate(hits, start=1))
+            blocks = [_hit_block(number, hit) for number, hit in enumerate(hits, start=1)]
+            body = "\n\n".join([summary, *blocks] if summary else blocks)
         sections.append(f"## {title}\n{body}")
     return "\n\n".join(sections)
 
