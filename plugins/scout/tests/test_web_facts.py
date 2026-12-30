@@ -502,3 +502,42 @@ def test_a_query_without_hits_leaves_the_other_snippets_to_answer_from(monkeypat
     assert nothing["answer"].startswith("Nothing could be read") and not asked
     web_facts.extract_answer("how is it", [{"hits": []}, {"hits": [hit]}], {})
     assert "Opens at 8." in asked[0]["messages"][1]["content"]
+
+
+def test_claudes_summary_reaches_the_answering_model(monkeypatch):
+    text = (
+        'Web search results for query: "luma"\n\n'
+        'Links: [{"title":"Luma","url":"https://luma.example/"}]\n\n'
+        "Luma opens at 8.\n\nREMINDER: You MUST include the sources"
+    )
+    block = {"type": "tool_result", "content": text}
+    stream = json.dumps({"type": "user", "message": {"content": [block]}})
+    hits = web_facts.parse_claude_stream(stream)
+    assert hits[0]["summary"] == "Luma opens at 8."
+    asked = []
+
+    def model(url, body):
+        asked.append(body["messages"][1]["content"])
+        return {"message": {"content": "{}"}}
+
+    monkeypatch.setattr(web_facts, "_post_json", model)
+    results, _ = web_facts.merge_hits({"claude": {"q": hits}}, ["q"])
+    web_facts.extract_answer("when does it open", results, {})
+    assert "Luma opens at 8." in asked[0]
+
+
+@pytest.mark.parametrize(
+    "query, is_private",
+    [
+        ("tax brackets 2025 2026", False),
+        ("population 1990-2020", False),
+        ("top 10 2024 2025 films", False),
+        ("weather 30-12-2026", False),
+        ("who called from 6123 4567", True),
+        ("9800 2025", True),
+        ("202-555-0143 2025", True),
+        ("20252026 123", True),
+    ],
+)
+def test_years_are_not_a_phone_number(query, is_private):
+    assert web_facts.looks_private(query) is is_private

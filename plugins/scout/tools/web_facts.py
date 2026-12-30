@@ -124,9 +124,10 @@ NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
 )
 NATIVE_IN_FLIGHT = 4
-PRIVATE_QUERY = re.compile(
-    r"[\w.+-]+@[\w-]+\.[\w.]+|\+?\d[\d \-]{7,}\d"
-)  # email, phone
+SUMMARY_CHARS = 3_000
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+PHONE_LIKE = re.compile(r"\+?\d[\d \-]{7,}\d")
+YEAR = re.compile(r"(19|20)\d\d")
 COSMETIC_PARAM = re.compile(
     r"^(highlight|trk|ref|ref_src)$"
 )  # same page, different link
@@ -561,13 +562,38 @@ def native_refusal(item, query):
     """Why this query must stay off the native searches, or None when it may go."""
     if item.get("native") is False:
         return "item sets native false"
-    if PRIVATE_QUERY.search(query):
+    if looks_private(query):
         return "query looks like it holds an email or phone number"
     return None
 
 
+def looks_private(text):
+    """Whether the text holds an email address or what may be a phone number. Years, year ranges
+    and dates are not one.
+
+    >>> looks_private("best phones 2024 2025"), looks_private("news 2026-12-30")
+    (False, False)
+    >>> looks_private("call 9800 2025"), looks_private("+65 2025 1999"), looks_private("a@b.co")
+    (True, True, True)
+    """
+    if EMAIL.search(text):
+        return True
+    for match in PHONE_LIKE.finditer(text):
+        numbers = re.split(r"[ \-]+", match.group())
+        has_year = any(YEAR.fullmatch(number) for number in numbers)
+        # beside a year, a number of one or two digits is a day, a month or a "top 10"
+        is_dates = has_year and all(
+            YEAR.fullmatch(number) or re.fullmatch(r"\d{1,2}", number)
+            for number in numbers
+        )
+        if not is_dates:
+            return True
+    return False
+
+
 def claude_search(query):
-    """Claude's WebSearch for `query`: [{"title", "url"}] in its rank order. Headless Claude Code
+    """Claude's WebSearch for `query`: [{"title", "url"}] in its rank order, the first with the
+    search's "summary" of them all. Headless Claude Code
     with only WebSearch, and no settings, hooks, MCP servers or session file."""
     command = [
         "claude", "-p", NATIVE_PROMPT + query,
@@ -627,7 +653,7 @@ def parse_claude_stream(stream):
     >>> result = 'Web search results for query: "luma"\\n\\nLinks: [{"title":"Luma","url":"https://w.org/Luma"}]\\n\\nLuma is...'
     >>> line = json.dumps({"type": "user", "message": {"content": [{"type": "tool_result", "content": result}]}})
     >>> parse_claude_stream(line)
-    [{'title': 'Luma', 'url': 'https://w.org/Luma'}]
+    [{'title': 'Luma', 'url': 'https://w.org/Luma', 'summary': 'Luma is...'}]
     """
     for line in stream.splitlines():
         event = json.loads(line) if line.startswith("{") else {}
@@ -647,11 +673,16 @@ def parse_claude_stream(stream):
             start = text.find("Links: ")
             if start == -1:
                 raise RuntimeError("WebSearch result had no Links list")
-            links, _ = json.JSONDecoder().raw_decode(text, start + len("Links: "))
-            return [
+            links, end = json.JSONDecoder().raw_decode(text, start + len("Links: "))
+            hits = [
                 {"title": link.get("title", ""), "url": link["url"]}
                 for link in links[:HITS_PER_QUERY]
             ]
+            # The tool gives no text per page, only one summary, then a reminder to the model.
+            summary = text[end:].partition("REMINDER:")[0].strip()
+            if hits and summary:
+                hits[0]["summary"] = summary[:SUMMARY_CHARS]
+            return hits
     raise RuntimeError("the model made no WebSearch call")
 
 
@@ -844,7 +875,7 @@ def read_result(result, ask):
 
 def read_natively(name, url, ask):
     """(what Codex or Claude reports the page says about `ask`, None), or (None, why not)."""
-    if PRIVATE_QUERY.search(ask):
+    if looks_private(ask):
         return None, "question looks like it holds an email or phone number"
     try:
         return NATIVE_READERS[name](url, ask)
@@ -992,11 +1023,21 @@ def extract_answer(ask, results, pages):
         f"- {hit['title']} ({hit['url']}): {hit.get('snippet', '')}"
         for hit in first_hits
     )
+    summaries = "\n".join(
+        hit["summary"]
+        for result in results
+        for hit in result["hits"]
+        if hit.get("summary")
+    )
+    if summaries:
+        snippets += (
+            f"\n\nA search engine's own summary, with no page named:\n{summaries}"
+        )
     page_blocks = "\n\n".join(
         f"=== PAGE {url} ===\n{text}" for url, text in pages.items()
     )
     has_snippet = any(hit.get("snippet") for hit in first_hits)
-    if not pages and not has_snippet:
+    if not pages and not has_snippet and not summaries:
         return {
             "answer": "Nothing could be read: no page opened and no search returned "
             "text. The chart says why.",
