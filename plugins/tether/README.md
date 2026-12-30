@@ -130,6 +130,14 @@ computer's own tailnet name.
 each one that fails. It leaves out a link that needs a failed one, so each fault shows at its
 cause. `tether setup --plan` shows what setup would change.
 
+## Turn it off
+
+`tether off` closes the way in and stops the services on this computer, and keeps your settings.
+`tether setup` turns it back on with the same address and sign-in, and asks for no Cloudflare
+token. In the Cloudflare setups the tunnel, DNS record and Access application stay in your
+account and lead nowhere meanwhile. With two computers, run it on the server to close the
+public address, and on the home computer too to stop searches there.
+
 ## Where things are
 
 | Path | What it holds |
@@ -145,17 +153,9 @@ which variable moves it.
 
 To remove tether, on each computer:
 
-1. Stop and disable the services that computer has, then delete their unit files. `tailscale`
-   has `tether-nexus tether-hub`; `cloudflare` has those and `tether-cloudflared`; `split-home`
-   has `tether-nexus`; `split-server` has `tether-hub tether-cloudflared`.
-
-       systemctl --user disable --now tether-nexus tether-hub
-       rm ~/.config/systemd/user/tether-{nexus,hub}.service
-
-2. In the `tailscale` setup only, turn off the port setup printed, 8099 unless you moved it:
-   `tailscale serve --http=8099 off`.
-3. Run `uv tool uninstall tether` and delete `~/.config/tether`.
-4. In a Cloudflare setup only, delete the tunnel, DNS record, Access application and Access
+1. Run `tether off`. If it says Tailscale's port may still be open, follow that line first.
+2. Run `uv tool uninstall tether` and delete `~/.config/tether`.
+3. In a Cloudflare setup only, delete the tunnel, DNS record, Access application and Access
    policy in the dashboard.
 
 ## By hand: the hub in Docker, and devices with service tokens

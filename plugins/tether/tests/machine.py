@@ -16,6 +16,7 @@ from tether.answers import add_setup_flags
 from tether.doctor import run_doctor
 from tether.install import Install
 from tether.setup_flow import run_setup
+from tether.switch_off import run_off
 
 from . import fakes_path
 from .conftest import free_port
@@ -112,6 +113,10 @@ class Machine:
     def doctor(self, transport=None) -> int:
         self.activate()
         return run_doctor(Install.from_env(), transport)
+
+    def off(self) -> int:
+        self.activate()
+        return run_off(Install.from_env())
 
     def calls(self, start: str = "") -> list[str]:
         log = self.state / "calls.log"

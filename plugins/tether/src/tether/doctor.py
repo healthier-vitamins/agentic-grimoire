@@ -59,6 +59,10 @@ def run_doctor(install: Install, transport: httpx.BaseTransport | None = None) -
         print(f"  FAIL  setup: {install.name} has not been set up on this computer")
         print("        you: run `bin/tether setup` from the tether plugin folder")
         return 1
+    if state.get("is_off"):
+        print(f"  FAIL  setup: {install.name} is switched off")
+        print("        you: run `tether setup` to turn it back on")
+        return 1
     print(f"tether doctor: {state['mode']} setup in {install.config_dir}")
     failures = 0
     broken: set[str] = set()  # the checks that failed, or were left out

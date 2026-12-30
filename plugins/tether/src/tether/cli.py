@@ -14,6 +14,7 @@ from tether.install import Install, SetupError
 from tether.nexus_server import NexusConfig, build_nexus_app
 from tether.page_reader import owners_page_reader
 from tether.setup_flow import run_setup
+from tether.switch_off import run_off
 from tether.web_search import owners_search
 
 __all__ = ["main"]
@@ -26,6 +27,7 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     add_setup_flags(commands.add_parser("setup", help="set tether up on this computer"))
     commands.add_parser("doctor", help="check every link of the chain and name the fix")
+    commands.add_parser("off", help="stop tether and keep its settings; setup turns it back on")
     commands.add_parser("hub", help="run the hub (reads TETHER_* environment variables)")
     commands.add_parser("nexus", help="run nexus's MCP server (reads TETHER_* variables)")
     arguments = parser.parse_args()
@@ -33,6 +35,8 @@ def main() -> None:
         raise SystemExit(run_setup(arguments, _install()))
     if arguments.command == "doctor":
         raise SystemExit(run_doctor(_install()))
+    if arguments.command == "off":
+        raise SystemExit(run_off(_install()))
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     if arguments.command == "hub":
         _run_hub()

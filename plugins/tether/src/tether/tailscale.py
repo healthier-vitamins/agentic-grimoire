@@ -12,10 +12,10 @@ from tether.install import SetupError
 
 __all__ = [
     "Tailnet",
+    "close_port",
     "own_host",
     "read_tailnet",
     "resolve_address",
-    "serve_off",
     "serve_on",
     "serve_target",
 ]
@@ -149,7 +149,10 @@ def serve_on(port: int, target: str) -> None:
     raise SetupError(f"`tailscale serve` failed: {output}")
 
 
-def serve_off(port: int) -> None:
+def close_port(port: int, target: str, is_named: bool) -> None:
+    """Turns off an entry of ours, given what `serve_target` said of its name."""
+    if not is_named:
+        serve_on(port, target)  # `off` only finds an entry under the present name
     code, output = run_command(["tailscale", "serve", f"--http={port}", "off"])
     if code != 0:
         raise SetupError(f"`tailscale serve --http={port} off` failed: {output}")

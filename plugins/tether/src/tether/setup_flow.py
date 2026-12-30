@@ -69,15 +69,15 @@ from tether.probes import wait_until, web_search
 from tether.settings import settings_files
 from tether.tailscale import (
     Tailnet,
+    close_port,
     read_tailnet,
     resolve_address,
-    serve_off,
     serve_on,
     serve_target,
 )
 from tether.uv_tool import install_tool, source_digest, source_folder, tool_command
 
-__all__ = ["run_setup"]
+__all__ = ["refuse_what_setup_did_not_make", "run_setup"]
 
 TEST_QUERY = "Python programming language official site"
 SEARCH_PROGRAMS = ("claude", "codex", "node", "docker")  # what web_facts runs on nexus
@@ -96,7 +96,7 @@ def run_setup(
     api_token = os.environ.pop("CLOUDFLARE_API_TOKEN", "")
     try:
         require_linux_with_systemd()
-        _refuse_what_setup_did_not_make(install)
+        refuse_what_setup_did_not_make(install)
         answers = collect_answers(arguments, install)
         setup = _Setup(install, answers, arguments.plan, api_token, transport)
         setup.run()
@@ -119,7 +119,7 @@ def _say_stopped(message: str, you: str) -> None:
     print("Setup stopped here. Fix this and run the same command again.")
 
 
-def _refuse_what_setup_did_not_make(install: Install) -> None:
+def refuse_what_setup_did_not_make(install: Install) -> None:
     foreign = install.foreign_files()
     for role in ROLES:
         source = unit_source(install.unit(role))
@@ -130,7 +130,7 @@ def _refuse_what_setup_did_not_make(install: Install) -> None:
         found = ", ".join(str(path) for path in foreign)
         raise SetupError(
             f"a tether that setup did not make is already here: {found}. Nothing was changed.",
-            you="keep using it, or move those files away yourself before running setup",
+            you="keep using it, or move those files away yourself, then run this again",
         )
 
 
@@ -271,6 +271,7 @@ class _Setup:
             owner=self.answers.owner,
             server=self.answers.server,
             ports=self.install.ports,
+            is_off=False,
         )
 
     def install_command(self) -> None:
@@ -509,9 +510,7 @@ class _Setup:
             if self.is_plan:
                 self._say("would", "tailscale serve", f"turn port {port} off")
                 return
-            if not is_named:
-                serve_on(port, target)  # `off` only finds an entry under the present name
-            serve_off(port)
+            close_port(port, target, is_named)
             self._say("done", "tailscale serve", f"port {port} off")
         if not self.is_plan:
             self.install.write_state(served_port=None, served_target=None)
