@@ -856,3 +856,30 @@ def test_a_pattern_in_a_command_does_not_hide_the_address_it_fetches():
     command = "curl -s https://example.com/a | grep -o 'https://[a-z]*/b'"
     call = web_gate.describe_call("Bash", {"command": command})
     assert call.sites == ("example.com",)
+
+
+def test_a_closing_dot_on_the_host_does_not_get_round_the_gate(clock):
+    web_gate.NEKO_SITES_FILE.write_text("klook.com\n")
+    call = md_call("https://www.klook.com./activity/1")
+    assert call.sites == ("klook.com",)
+    assert call.cache_key == md_call("https://klook.com/activity/1").cache_key
+    assert "Neko-only list" in web_gate.before_call(call, "t1")
+    assert web_gate._is_private("http://printer.local./")
+    assert web_gate._is_malformed("https://./page")
+
+
+def test_a_feature_crawl4ai_has_switched_off_does_not_rest_the_site(clock):
+    # what the MCP bridge returns for execute_js on a stock server
+    refusal = json.dumps(
+        {
+            "error": 403,
+            "detail": '{"detail":"execute_js endpoint is disabled. '
+            'Set CRAWL4AI_EXECUTE_JS_ENABLED=true to enable."}',
+        }
+    )
+    call = web_gate.describe_call(
+        "mcp__crawl4ai__execute_js", {"url": "https://example.com/a"}
+    )
+    web_gate.after_call(call, "t1", refusal, failed=True)
+    clock.pause(60)
+    assert web_gate.before_call(call, "t2") is None

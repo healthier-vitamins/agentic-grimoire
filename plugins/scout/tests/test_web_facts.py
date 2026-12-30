@@ -604,3 +604,22 @@ def test_haikus_fenced_reply_is_read_and_named(monkeypatch):
     monkeypatch.setattr(models, "ask_model", lambda *_, **__: reply)
     extract = web_facts.extract_answer("when", [], {"https://a.example": "text"})
     assert extract == {"answer": "At 8.", "found": True, "answered_by": "haiku"}
+
+
+@pytest.mark.parametrize("url", ["about:blank", "http://127.0.0.1/x", ""])
+def test_a_page_with_no_public_address_is_skipped_with_a_reason(url):
+    assert web_facts.read_page(url) == (None, "not a public web address")
+
+
+@pytest.mark.parametrize("queries", [[""], ["luma", " \0 "], []])
+def test_an_empty_query_ends_the_run_before_any_search(queries):
+    with pytest.raises(SystemExit, match="empty search query"):
+        web_facts.with_clean_text({"id": "luma", "queries": queries, "ask": "how"})
+
+
+def test_a_claude_link_loses_the_leftover_of_an_escaped_ampersand():
+    links = [{"title": "A", "url": "https://a.example/p?x=1&amp"}]
+    content = f"Links: {json.dumps(links)}"
+    message = {"content": [{"type": "tool_result", "content": content}]}
+    stream = json.dumps({"type": "user", "message": message})
+    assert web_facts.parse_claude_stream(stream)[0]["url"] == "https://a.example/p?x=1"

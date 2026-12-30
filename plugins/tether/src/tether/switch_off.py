@@ -21,7 +21,8 @@ def run_off(install: Install) -> int:
         refuse_what_setup_did_not_make(install)
         state = install.read_state()
         if state.get("mode") not in ROLES_BY_MODE:
-            raise SetupError(f"{install.name} has not been set up on this computer")
+            print(f"  FAIL  {install.name} has not been set up on this computer")
+            return 1
         print(f"tether off ({state['mode']}, {install.config_dir})")
         _close_tailnet_door(install, state)
         for role in reversed(ROLES):

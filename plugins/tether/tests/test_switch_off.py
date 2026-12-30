@@ -85,7 +85,8 @@ def test_off_twice_changes_nothing_more(machine, capsys):  # noqa: F811
 
 def test_off_without_a_setup_of_ours_touches_nothing(machine, capsys):  # noqa: F811
     assert machine.off() == 1
-    assert "has not been set up" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "has not been set up" in said and "still be running" not in said
     unit = machine.home / ".config/systemd/user/tether-nexus.service"
     unit.parent.mkdir(parents=True)
     unit.write_text("[Service]\nExecStart=/bin/true\n")

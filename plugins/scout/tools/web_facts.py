@@ -130,6 +130,7 @@ SUMMARY_CHARS = 3_000
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 PHONE_LIKE = re.compile(r"\+?\d[\d \-]{7,}\d")
 YEAR = re.compile(r"(19|20)\d\d")
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
 COSMETIC_PARAM = re.compile(
     r"^(highlight|trk|ref|ref_src)$"
 )  # same page, different link
@@ -167,6 +168,7 @@ def main():
     if sys.argv[1] == "--compare":
         queries = [arg for arg in sys.argv[2:] if arg not in FLAGS]
         item = {"id": "compare:" + " | ".join(queries), "queries": queries, "ask": None}
+        item = with_clean_text(item)
         discovery = discover(item, native_off, live)
         log_union(item, discovery, mode="compare")
         print(comparison_chart(discovery))
@@ -176,6 +178,7 @@ def main():
     except answer_model.ModelError as error:
         sys.exit(f"web-facts: {error}")  # before any search spends time or usage
     items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    items = [with_clean_text(item) for item in items]
     out_dir = Path(sys.argv[2])
     out_dir.mkdir(parents=True, exist_ok=True)
     pages_per_item = (
@@ -203,6 +206,23 @@ def main():
             },
         }
         print(json.dumps(summary, ensure_ascii=False), flush=True)
+
+
+def with_clean_text(item):
+    """The item with control characters out of its queries and question: a NUL cannot go on
+    the Claude or Codex command line. An empty query ends the run before any search.
+
+    >>> with_clean_text({"id": "luma", "queries": ["luma\\0 review\\n"], "ask": None})
+    {'id': 'luma', 'queries': ['luma review'], 'ask': None}
+    """
+
+    def clean(text):
+        return " ".join(CONTROL_CHARACTERS.sub(" ", text).split())
+
+    queries = [clean(query) for query in item["queries"]]
+    if not queries or not all(queries):
+        sys.exit(f"web-facts: {item['id']} has an empty search query")
+    return {**item, "queries": queries, "ask": item["ask"] and clean(item["ask"])}
 
 
 def codex_notes(question, urls):
@@ -684,7 +704,11 @@ def parse_claude_stream(stream):
                 raise RuntimeError("WebSearch result had no Links list")
             links, end = json.JSONDecoder().raw_decode(text, start + len("Links: "))
             hits = [
-                {"title": link.get("title", ""), "url": link["url"]}
+                {
+                    "title": link.get("title", ""),
+                    # WebSearch once ended a link in the leftover of an escaped "&"
+                    "url": re.sub(r"(&amp;?)+$", "", link["url"]),
+                }
                 for link in links[:HITS_PER_QUERY]
             ]
             # The tool gives no text per page, only one summary, then a reminder to the model.
@@ -997,6 +1021,8 @@ def _through_gate(tool_name, tool_input, fetch):
     returns the saved copy; a pace refusal waits and asks again.
     """
     call = web_gate.describe_call(tool_name, tool_input)
+    if call is None:
+        return None, "not a public web address"
     call_id = f"web-facts-{uuid.uuid4().hex[:12]}"
     while True:
         refusal = web_gate.before_call(call, call_id)

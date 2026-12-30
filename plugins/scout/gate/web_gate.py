@@ -118,6 +118,8 @@ BLOCK_SIGNAL = re.compile(
     r"|(?<![^\n])[ \t]*(403|429)([ \t]+[\w.+-]+/[\w.+-]+(;[^\n]*)?)?\s*\Z",
     re.IGNORECASE,
 )
+# Crawl4AI's 403 for one of its own switched-off features: no site was asked.
+CRAWL4AI_SWITCHED_OFF = re.compile(r"\bCRAWL4AI_[A-Z_]+_ENABLED=true\b")
 # Neko page text is shaped by the agent's own script, which may print words like
 # "CAPTCHA=false", so only whole challenge phrases count there.
 CHALLENGE_PHRASE = re.compile(
@@ -750,7 +752,7 @@ def ttl_days_for(url):
     """Days a copy of this page stays fresh: the first matching policy rule, else the default."""
     policy = _load_policy()
     parts = urlsplit(url)
-    host_and_path = f"{(parts.hostname or '').removeprefix('www.')}{parts.path or '/'}"
+    host_and_path = f"{_host_of(url).removeprefix('www.')}{parts.path or '/'}"
     for rule in policy.get("rule", []):
         if re.search(rule["match"], host_and_path, re.IGNORECASE):
             return rule["days"]
@@ -788,7 +790,7 @@ def _is_malformed(url):
         parts = urlsplit(url.strip())
         _ = parts.port  # raises when it is not a number
         if parts.scheme in ("http", "https"):
-            return not parts.hostname
+            return not _host_of(url.strip())
         # "example.com:443/page" reads as a scheme, but no real scheme here holds a dot
         if parts.scheme and "." not in parts.scheme:
             return False
@@ -797,12 +799,21 @@ def _is_malformed(url):
         return True
 
 
+def _host_of(url):
+    """The host without a closing dot, which DNS allows and which reaches the same site.
+
+    >>> _host_of("https://www.Example.com./page")
+    'www.example.com'
+    """
+    return (urlsplit(url).hostname or "").rstrip(".")
+
+
 def _is_private(url):
-    return bool(PRIVATE_HOST.search(urlsplit(url).hostname or "localhost"))
+    return bool(PRIVATE_HOST.search(_host_of(url) or "localhost"))
 
 
 def _site_of(url):
-    host = (urlsplit(url).hostname or "").removeprefix("www.")
+    host = _host_of(url).removeprefix("www.")
     labels = host.split(".")
     has_second_level = (
         len(labels) >= 3 and labels[-2] in SECOND_LEVEL_LABELS and len(labels[-1]) == 2
@@ -819,7 +830,13 @@ def _cache_key(tool_name, tool_input):
 
 
 def _normalize_url(url):
+    """One spelling per page, for the cache.
+
+    >>> _normalize_url("https://www.Example.com.:443/page?utm_source=x&id=1#top")
+    'https://example.com:443/page?id=1'
+    """
     parts = urlsplit(url)
+    netloc = re.sub(r"\.+(?=(:\d*)?$)", "", parts.netloc.lower())
     kept_params = [
         (name, value)
         for name, value in parse_qsl(parts.query, keep_blank_values=True)
@@ -828,7 +845,7 @@ def _normalize_url(url):
     return urlunsplit(
         (
             parts.scheme.lower(),
-            parts.netloc.lower().removeprefix("www."),
+            netloc.removeprefix("www."),
             parts.path,
             urlencode(kept_params),
             "",
@@ -1080,6 +1097,7 @@ def _looks_blocked(call, result_text):
         call.kind == "read"
         and len(result_text) <= BLOCK_PAGE_MAX_CHARS
         and bool(BLOCK_SIGNAL.search(result_text))
+        and not CRAWL4AI_SWITCHED_OFF.search(result_text)
     )
 
 
