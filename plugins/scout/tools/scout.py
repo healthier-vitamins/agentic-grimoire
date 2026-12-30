@@ -95,7 +95,7 @@ URLS = {
 NEKO_MCP = [
     "npx",
     "-y",
-    "patchright-mcp@latest",
+    "patchright-mcp@0.0.68",
     "--cdp-endpoint",
     "http://127.0.0.1:9222",
     "--snapshot-mode",
@@ -111,7 +111,7 @@ MCP_SERVERS = {
             "--",
             "npx",
             "-y",
-            "mcp-searxng",
+            "mcp-searxng@2.16.0",
         ],
         [
             "searxng",
@@ -120,7 +120,7 @@ MCP_SERVERS = {
             "--",
             "npx",
             "-y",
-            "mcp-searxng",
+            "mcp-searxng@2.16.0",
         ],
     ),
     # Crawl4AI's MCP endpoint answers 401 without the token in ~/.config/crawl4ai/.llm.env;
@@ -139,7 +139,7 @@ MCP_SERVERS = {
             "--",
             "npx",
             "-y",
-            "mcp-remote",
+            "mcp-remote@0.21.1",
             "http://localhost:11235/mcp/sse",
             "--transport",
             "sse-only",

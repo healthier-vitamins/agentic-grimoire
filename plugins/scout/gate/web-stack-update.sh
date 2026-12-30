@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse hook on SearXNG, Crawl4AI and Neko tools: at most once a day, update scout's
-# stack (stack/compose.yaml) when an upstream image has a newer digest. The update itself runs in
-# the background, so the call goes on at once.
+# stack (stack/compose.yaml) when an image it names is not the one here: a new pin for SearXNG or
+# Crawl4AI, or a newer Neko base. The update itself runs in the background, so the call goes on
+# at once.
 # Portable to macOS: no GNU stat, flock, timeout or date -I.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +23,10 @@ mkdir "$LOCK" 2>/dev/null || { [[ -n "$(find "$LOCK" -mmin +30 2>/dev/null)" ]] 
 trap 'rmdir "$LOCK"' EXIT
 touch "$STAMP"
 neko_base=$(sed -n 's/^SCOUT_NEKO_BASE=//p' "$STACK_ENV")
-IMAGES=(searxng/searxng:latest unclecode/crawl4ai:latest "${neko_base:-ghcr.io/m1k1o/neko/google-chrome:latest}")
+# From the compose file, so a pin there, or in the user's own folder, is never pulled past.
+named_images=$("${COMPOSE[@]}" config --images 2>/dev/null | grep -E '^(docker\.io/)?(searxng/searxng|unclecode/crawl4ai)([:@]|$)')
+# shellcheck disable=SC2206  # one image per word
+IMAGES=($named_images "${neko_base:-ghcr.io/m1k1o/neko/google-chrome:latest}")
 with_timeout() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 
 # One canary search a day: name any engine that answers with off-topic or dead results.

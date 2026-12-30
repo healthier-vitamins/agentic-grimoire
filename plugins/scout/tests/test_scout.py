@@ -72,7 +72,8 @@ def test_the_daily_update_touches_only_the_own_compose_folder(scout, tmp_path):
     programs = tmp_path / "programs"
     programs.mkdir()
     for name, script in {
-        "docker": f'echo "$@" >>"{calls}"; [ "$1" = buildx ] && echo sha256:new; exit 0',
+        "docker": f'echo "$@" >>"{calls}"; [ "$1" = buildx ] && echo sha256:new\n'
+        'case "$*" in *"config --images") echo searxng/searxng:1@sha256:pin; echo my-neko:local;; esac',
         "curl": "exit 1",
     }.items():
         (programs / name).write_text(f"#!/bin/sh\n{script}\n")
@@ -85,15 +86,34 @@ def test_the_daily_update_touches_only_the_own_compose_folder(scout, tmp_path):
     )
     compose_calls = []
     deadline = time.time() + 10  # the update itself runs in the background
-    while time.time() < deadline and len(compose_calls) < 2:
+    while time.time() < deadline and len(compose_calls) < 3:
         time.sleep(0.05)
         compose_calls = [
             line for line in calls.read_text().splitlines() if "compose" in line
         ]
     assert compose_calls == [
+        "compose --project-directory /srv/web-stack config --images",
         "compose --project-directory /srv/web-stack build -q",
         "compose --project-directory /srv/web-stack up -d",
     ]
+    pulls = [line for line in calls.read_text().splitlines() if line[:4] == "pull"]
+    assert pulls == [
+        "pull -q searxng/searxng:1@sha256:pin",
+        "pull -q ghcr.io/m1k1o/neko/google-chrome:latest",
+    ]
+
+
+def test_images_and_mcp_servers_are_pinned(scout):
+    compose_file = (scout.ROOT / "stack" / "compose.yaml").read_text()
+    images = re.findall(r"^ +image: (.+)$", compose_file, re.MULTILINE)
+    assert len(images) == 3
+    for image in images:
+        assert image == "scout-neko:local" or re.search(
+            r":[\w.-]+@sha256:\w{64}$", image
+        )
+    for arguments in (both for pair in scout.MCP_SERVERS.values() for both in pair):
+        if "npx" in arguments:
+            assert re.search(r"@\d+\.\d+\.\d+$", arguments[arguments.index("-y") + 1])
 
 
 def test_the_rule_comes_from_the_link_in_claude_and_from_the_hook_elsewhere(

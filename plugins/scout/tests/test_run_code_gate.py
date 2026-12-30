@@ -53,7 +53,7 @@ class McpServer:
             [
                 "npx",
                 "-y",
-                "patchright-mcp@latest",
+                "patchright-mcp@0.0.68",
                 "--cdp-endpoint",
                 CDP,
                 "--snapshot-mode",

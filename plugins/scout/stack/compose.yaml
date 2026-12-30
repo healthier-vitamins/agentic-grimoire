@@ -3,11 +3,14 @@
 #   docker compose --project-name scout --env-file ~/.config/scout/stack.env -f <this file> up -d --build
 # Every port binds to 127.0.0.1 (Neko's video port moves with SCOUT_NEKO_BIND_IP), and nothing
 # uses host networking, so the same file runs on Linux and on Docker Desktop or OrbStack on a Mac.
+#
+# SearXNG and Crawl4AI are pinned by digest, so a bad upstream release cannot arrive by itself. To
+# move one, change its tag and digest here; the daily hook then brings running stacks to it.
 name: scout
 
 services:
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:2026.12.29-520f91eae@sha256:3acf92d20ca26cbeb1763c996aab1d231721b33bd7b2ff46320609b880edc9f6
     restart: unless-stopped
     ports:
       - 127.0.0.1:8888:8080
@@ -16,7 +19,7 @@ services:
       - searxng-cache:/var/cache/searxng
 
   crawl4ai:
-    image: unclecode/crawl4ai:latest
+    image: unclecode/crawl4ai:0.9.7@sha256:4164cb5aa9e5541c9ed1ddc68e76080c6faf1224e0f3594fca1aedaaacf7be8c
     restart: unless-stopped
     shm_size: 1gb
     ports:

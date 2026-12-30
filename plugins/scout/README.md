@@ -57,10 +57,17 @@ call `python3` directly. Without 3.11, a hook lets the call through ungated, and
 
 ## Updates
 
-Once a day, the first web call checks whether SearXNG, Crawl4AI or Neko has a newer image. If one
-does, the update runs in the background and the call goes on; a container may restart under a call
-in the next few minutes. The log is `~/.cache/web-stack/update.log`. Images follow `:latest` and
-the MCP servers `@latest` on purpose, so fixes arrive without a scout release.
+SearXNG, Crawl4AI and the MCP servers are pinned to exact versions, so a bad upstream release
+cannot reach you by itself. New versions, security fixes included, come only with a scout update.
+SearXNG's engines break when search sites change, so if `scout doctor` reports failing engines,
+update scout first. Only Neko's base image follows `:latest`, to keep its Chrome patched.
+
+Once a day, the first web call checks for a new pin or a newer Neko base. If there is one, the
+update runs in the background and the call goes on; a container may restart under a call in the
+next few minutes. The log is `~/.cache/web-stack/update.log`.
+
+MCP servers registered before the pins keep the version they were added with. To move one, run
+`claude mcp remove --scope user <name>` (or `codex mcp remove <name>`), then `scout setup`.
 
 ## Moving from a hand-wired gate
 
@@ -72,8 +79,9 @@ scout is installed; keep a backup of both files.
 If you also run SearXNG, Crawl4AI and Neko from a compose folder of your own, write
 `~/.config/scout/stack.env` before the first `scout setup`, with `SCOUT_COMPOSE_DIR=<full path>`
 and `SCOUT_NEKO_BASE=<the image your Neko is built from>`. Setup and the daily update then use that
-folder, and your signed-in Chrome profile stays where it is. Link your viewer password file to
-`~/.config/scout/neko.env`, since scout's messages point there.
+folder and the image versions it names, so pin SearXNG and Crawl4AI there too. Your signed-in
+Chrome profile stays where it is. Link your viewer password file to `~/.config/scout/neko.env`,
+since scout's messages point there.
 
 ## Tests
 
