@@ -9,6 +9,10 @@ Setup is a program, `scout setup`. Run it and relay what it prints; never do its
 `"${CLAUDE_PLUGIN_ROOT}/bin/scout"`.
 
 1. **Preview.** Run `scout setup --plan` and show the user its `todo` lines. It changes nothing.
+   If the `Answer model` line is a `todo`, ask the user which one they want and pass it in step 2 as
+   `--model`: `gemma4:12b` (about 8 GB, free, stays on this computer), `haiku` (no download, but
+   sends page text to Anthropic and uses their Claude allowance), or `gemma4:e2b` (from 4.6 GB,
+   local, probably less accurate).
 2. **Set up.** Run `scout setup` in the background (`run_in_background`) and read its output when
    it finishes: the first run downloads about 3.5 GB of container images and up to 8 GB for the
    local model, longer than a foreground call may last. It skips steps already done, so a rerun is safe.

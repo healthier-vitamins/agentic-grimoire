@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Crawl a URL with the local Crawl4AI server, then condense it with the local Ollama model.
+"""Crawl a URL with the local Crawl4AI server, then condense it with scout's answer model:
+the local one in Ollama, or Claude Haiku (see answer_model.py).
 
 Usage: condense-url URL ["what to keep"]
 
@@ -11,12 +12,14 @@ import json
 import os
 import sys
 import urllib.request
+from pathlib import Path
+
+# gate/run starts Python with -I, which leaves this folder out
+sys.path.append(str(Path(__file__).resolve().parent))
+from answer_model import ModelError, ask_model, pick_model, saved_choice
 
 CRAWL4AI_URL = "http://localhost:11235/md"
-OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL = os.environ.get("CONDENSE_MODEL", "gemma4:12b")
 ENV_FILE = os.path.expanduser("~/.config/crawl4ai/.llm.env")
-CONTEXT_TOKENS = 16_384
 CHUNK_CHARS = 24_000  # ~6K tokens, leaves room in the 16K context for the reply
 
 SYSTEM_PROMPT = (
@@ -54,27 +57,14 @@ def fetch_fit_markdown(url):
     return result["markdown"]
 
 
-def condense(markdown, focus):
+def condense(markdown, focus, model):
     instruction = f"Focus on: {focus}\n\n" if focus else ""
     chunks = [
         markdown[i : i + CHUNK_CHARS] for i in range(0, len(markdown), CHUNK_CHARS)
     ]
-    condensed = []
-    for chunk in chunks:
-        reply = post_json(
-            OLLAMA_URL,
-            {
-                "model": MODEL,
-                "stream": False,
-                "options": {"temperature": 0.1, "num_ctx": CONTEXT_TOKENS},
-                "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": instruction + chunk},
-                ],
-            },
-        )
-        condensed.append(reply["message"]["content"])
-    return "\n\n".join(condensed)
+    return "\n\n".join(
+        ask_model(model, SYSTEM_PROMPT, instruction + chunk) for chunk in chunks
+    )
 
 
 if __name__ == "__main__":
@@ -82,4 +72,9 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     page_url = sys.argv[1]
     focus = sys.argv[2] if len(sys.argv) > 2 else ""
-    print(condense(fetch_fit_markdown(page_url), focus))
+    try:
+        # before the page is fetched, so a missing model costs no page load
+        model = pick_model(os.environ.get("CONDENSE_MODEL") or saved_choice())
+        print(condense(fetch_fit_markdown(page_url), focus, model))
+    except ModelError as error:
+        sys.exit(f"condense-url: {error}")

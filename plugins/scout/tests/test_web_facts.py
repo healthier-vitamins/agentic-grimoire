@@ -106,7 +106,9 @@ def run(monkeypatch, tmp_path):
     }
     monkeypatch.setattr(web_facts, "NATIVE_READERS", readers)
     monkeypatch.setattr(
-        web_facts, "extract_answer", lambda ask, results, pages: {"answer": "ok"}
+        web_facts,
+        "extract_answer",
+        lambda ask, results, pages, stay_local: {"answer": "ok"},
     )
     monkeypatch.setattr(web_facts, "native_unavailable", lambda name: None)
 
@@ -427,7 +429,7 @@ def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
     monkeypatch.setattr(
         web_facts,
         "extract_answer",
-        lambda ask, results, pages: pages_seen.update(pages) or {},
+        lambda ask, results, pages, stay_local: pages_seen.update(pages) or {},
     )
     run(item={**ITEM, "queries": ["luma review"]})
     assert pages_seen["https://www.luma.example/guide?utm_source=x"].startswith(
@@ -481,10 +483,10 @@ def test_a_down_engine_is_named_in_one_line(monkeypatch):
 
 
 def test_with_no_text_read_the_answer_says_so(monkeypatch):
-    def model(url, body):
+    def model(*arguments, **options):
         raise AssertionError("there is nothing to ask the model about")
 
-    monkeypatch.setattr(web_facts, "_post_json", model)
+    monkeypatch.setattr(web_facts.answer_model, "ask_model", model)
     extract = web_facts.extract_answer("how is it", [], {})
     assert extract["answer"].startswith("Nothing could be read")
     assert extract["found"] is False and extract["facts"] == []
@@ -493,15 +495,20 @@ def test_with_no_text_read_the_answer_says_so(monkeypatch):
 def test_a_query_without_hits_leaves_the_other_snippets_to_answer_from(monkeypatch):
     asked = []
     monkeypatch.setattr(
-        web_facts,
-        "_post_json",
-        lambda url, body: asked.append(body) or {"message": {"content": "{}"}},
+        web_facts.answer_model,
+        "pick_model",
+        lambda choice, stay_local: "gemma4:12b",
+    )
+    monkeypatch.setattr(
+        web_facts.answer_model,
+        "ask_model",
+        lambda model, instructions, text, as_json: asked.append(text) or "{}",
     )
     hit = {"title": "Luma", "url": "https://luma.example/", "snippet": "Opens at 8."}
     nothing = web_facts.extract_answer("how is it", [{"hits": []}], {})
     assert nothing["answer"].startswith("Nothing could be read") and not asked
     web_facts.extract_answer("how is it", [{"hits": []}, {"hits": [hit]}], {})
-    assert "Opens at 8." in asked[0]["messages"][1]["content"]
+    assert "Opens at 8." in asked[0]
 
 
 def test_claudes_summary_reaches_the_answering_model(monkeypatch):
@@ -516,11 +523,12 @@ def test_claudes_summary_reaches_the_answering_model(monkeypatch):
     assert hits[0]["summary"] == "Luma opens at 8."
     asked = []
 
-    def model(url, body):
-        asked.append(body["messages"][1]["content"])
-        return {"message": {"content": "{}"}}
+    def model(model, instructions, text, as_json):
+        asked.append(text)
+        return "{}"
 
-    monkeypatch.setattr(web_facts, "_post_json", model)
+    monkeypatch.setattr(web_facts.answer_model, "pick_model", lambda *_: "gemma4:12b")
+    monkeypatch.setattr(web_facts.answer_model, "ask_model", model)
     results, _ = web_facts.merge_hits({"claude": {"q": hits}}, ["q"])
     web_facts.extract_answer("when does it open", results, {})
     assert "Luma opens at 8." in asked[0]
@@ -541,3 +549,58 @@ def test_claudes_summary_reaches_the_answering_model(monkeypatch):
 )
 def test_years_are_not_a_phone_number(query, is_private):
     assert web_facts.looks_private(query) is is_private
+
+
+@pytest.mark.parametrize(
+    "item, native_off, reason",
+    [
+        (ITEM, None, None),
+        (ITEM, "comparison off in ~/.config/scout/config.toml", None),
+        (ITEM, "--no-native", "--no-native"),
+        ({**ITEM, "native": False}, None, "item sets native false"),
+        ({**ITEM, "ask": "is a@b.com theirs"}, None, "email"),
+    ],
+)
+def test_what_must_stay_local_is_kept_from_claude_haiku(run, item, native_off, reason):
+    asked = []
+
+    def extract(ask, results, pages, stay_local):
+        asked.append(stay_local)
+        return {}
+
+    run(item=item, native_off=native_off, extract_answer=extract)
+    assert (asked[0] is None) if reason is None else (reason in asked[0])
+
+
+def test_a_model_that_cannot_answer_leaves_the_pages_and_says_why(monkeypatch):
+    def none_there(choice, stay_local):
+        raise web_facts.answer_model.ModelError("Ollama is not running")
+
+    monkeypatch.setattr(web_facts.answer_model, "pick_model", none_there)
+    extract = web_facts.extract_answer("how is it", [], {"https://a.example": "text"})
+    assert extract["answer"] is None and extract["error"] == "Ollama is not running"
+
+
+def test_a_missing_model_stops_the_run_before_any_search(monkeypatch, tmp_path):
+    def none_there(choice, stay_local=None):
+        raise web_facts.answer_model.ModelError("Ollama is not running")
+
+    def search(*arguments):
+        raise AssertionError("it searched")
+
+    monkeypatch.setattr(web_facts.answer_model, "pick_model", none_there)
+    monkeypatch.setattr(web_facts, "research_item", search)
+    items = tmp_path / "items.json"
+    items.write_text("[{}]")
+    monkeypatch.setattr(sys, "argv", ["web-facts", str(items), str(tmp_path / "out")])
+    with pytest.raises(SystemExit, match="Ollama is not running"):
+        web_facts.main()
+
+
+def test_haikus_fenced_reply_is_read_and_named(monkeypatch):
+    models = web_facts.answer_model
+    reply = '```json\n{"answer": "At 8.", "found": true}\n```'
+    monkeypatch.setattr(models, "pick_model", lambda *_: "haiku")
+    monkeypatch.setattr(models, "ask_model", lambda *_, **__: reply)
+    extract = web_facts.extract_answer("when", [], {"https://a.example": "text"})
+    assert extract == {"answer": "At 8.", "found": True, "answered_by": "haiku"}

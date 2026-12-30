@@ -14,12 +14,17 @@ import urllib.parse
 
 import pytest
 
+NOTHING_THERE = "http://127.0.0.1:9"
+
 
 @pytest.fixture
 def scout(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    import answer_model
     import scout as module
 
+    importlib.reload(answer_model)
+    monkeypatch.setattr(answer_model, "OLLAMA_URL", NOTHING_THERE)
     return importlib.reload(module)  # its paths are read from HOME at import
 
 
@@ -35,10 +40,10 @@ def test_config_is_written_once_with_secrets_private(scout):
 
 def test_compare_switch_rewrites_or_adds_the_key(scout):
     scout.apply_config()
-    scout.set_compare(False, plan_only=False)
+    scout.set_setting("compare", "enabled", "false", plan_only=False)
     assert scout.read_config()["compare"]["enabled"] is False
     scout.CONFIG_FILE.write_text('[neko]\nviewer_url = "x"\n')
-    scout.set_compare(True, plan_only=False)
+    scout.set_setting("compare", "enabled", "true", plan_only=False)
     assert scout.read_config()["compare"]["enabled"] is True
 
 
@@ -209,8 +214,7 @@ def test_the_neko_image_clears_stale_locks_before_it_starts(scout, tmp_path):
 def test_setup_without_docker_waits_on_the_user(scout, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
     monkeypatch.setattr(scout, "answers", lambda url, timeout=5: False)
-    for service in ("searxng", "ollama"):
-        monkeypatch.setitem(scout.URLS, service, "http://127.0.0.1:9/")
+    monkeypatch.setitem(scout.URLS, "searxng", "http://127.0.0.1:9/")
     scout.setup()
     output = capsys.readouterr().out
     waiting = "Node.js 22+, Docker, Web stack (SearXNG, Crawl4AI, Neko)"
@@ -520,3 +524,48 @@ def test_checks_name_what_is_really_wrong(scout, offline, monkeypatch, capsys):
 def test_shipped_files_promise_nothing_scout_does_not_do(scout):
     assert "Change a port" not in scout.CONFIG_FILES[scout.STACK_ENV]()
     assert "~/.claude" not in (scout.ROOT / "stack" / "policy.toml").read_text()
+
+
+def answer_step(scout, choice=None):
+    return next(step for step in scout.steps(choice) if step.name.startswith("Answer"))
+
+
+def test_the_chosen_model_is_saved_and_kept_beside_the_other_settings(scout):
+    scout.save_model("haiku")
+    assert scout.answer_model.saved_choice() == "haiku"
+    assert scout.read_config()["compare"]["enabled"] is True
+    scout.save_model("gemma4:e2b")
+    assert scout.read_config()["answers"] == {"model": "gemma4:e2b"}
+
+
+def test_doctor_names_the_model_that_answers(scout, monkeypatch):
+    models = scout.answer_model
+    monkeypatch.setattr(models, "haiku_problem", lambda: None)
+    done, detail = answer_step(scout).check()
+    assert not done and "Claude Haiku answers for now" in detail
+    done, detail = answer_step(scout, "haiku").check()
+    assert done and "sends page text to Anthropic" in detail
+    monkeypatch.setattr(models, "local_models", lambda: ["gemma4:12b"])
+    assert answer_step(scout).check() == (True, "gemma4:12b, on this computer")
+    done, detail = answer_step(scout, "gemma4:e2b").check()
+    assert not done and "gemma4:e2b is not pulled" in detail
+
+
+@pytest.mark.parametrize(
+    "typed, model", [("", "gemma4:12b"), ("2", "haiku"), ("9\n3", "gemma4:e2b")]
+)
+def test_setup_asks_for_a_model_only_when_the_default_is_missing(
+    scout, monkeypatch, typed, model
+):
+    terminal = io.StringIO(f"{typed}\n")
+    terminal.isatty = lambda: True
+    monkeypatch.setattr(sys, "stdin", terminal)
+    assert scout.choose_model(plan_only=True) is None
+    assert scout.choose_model(plan_only=False) == model
+    monkeypatch.setattr(scout.answer_model, "local_models", lambda: ["gemma4:12b"])
+    assert scout.choose_model(plan_only=False) is None
+
+
+def test_setup_without_a_terminal_asks_nothing(scout, monkeypatch):
+    monkeypatch.setattr(sys, "stdin", io.StringIO())
+    assert scout.choose_model(plan_only=False) is None

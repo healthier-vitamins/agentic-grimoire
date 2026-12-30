@@ -190,7 +190,8 @@ is also the browser where Familiar opens your signed-in sites.
 ### Install
 
 You need Docker (Docker Engine on Linux; OrbStack or Docker Desktop on a Mac), Node.js 22+ and
-Python 3.11+. Ollama is optional: it runs the local model that answers `web-facts` questions.
+Python 3.11+. Ollama is optional: it runs the local model that answers `web-facts` questions and
+shrinks long pages. A computer that cannot run it uses Claude Haiku instead (see "Answer model").
 
 ```sh
 # Claude Code
@@ -224,7 +225,7 @@ updates. Rerun `scout setup` after changing one: it recreates any container whos
 
 | File | What it sets |
 |---|---|
-| `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). |
+| `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). `[answers] model`: see "Answer model" below. |
 | `~/.config/scout/stack.env` | Container settings: `SCOUT_TZ` (the time zone Chrome reports), `SCOUT_NEKO_BASE` (the Neko Google Chrome image), `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` (where Neko's video goes; see "Watching from another device" below). |
 | `~/.config/scout/neko.env` | The Neko viewer's passwords, generated. Log in with any name and the admin password. |
 | `~/.config/scout/searxng/settings.yml` | SearXNG's engines, with a secret key generated for this machine. The SearXNG container takes ownership of this file when it starts, so edit it with `sudo` on Linux. |
@@ -259,6 +260,20 @@ $0.01 of Claude usage (Haiku) and about 37k Codex tokens, so a repeat query with
 saved result, marked "cached Nh ago" in the chart. Codex and Claude also read the pages only they
 found, which costs about 40k Codex tokens a page; those reads are not cached. Pass `--live` for a fresh search,
 `--no-compare` to skip them for one run, or `scout setup --no-compare` to turn them off.
+
+**Answer model.** Setup asks which model answers `web-facts` questions and shrinks pages for
+`condense-url`, or takes it as `scout setup --model NAME`. `scout doctor` shows which one answers.
+
+| Model | For |
+|---|---|
+| `gemma4:12b` | The default: about an 8 GB download into Ollama, free, and nothing leaves your computer |
+| `haiku` | A computer that cannot run it: Claude Haiku, no download, but it sends page text to Anthropic and uses your Claude allowance |
+| `gemma4:e2b` | Staying local on a smaller computer: from a 4.6 GB download, probably less accurate |
+
+Until you choose, Haiku fills in when Ollama does not have `gemma4:12b`. Once you choose a local
+model, scout never switches to Haiku by itself: it stops and says what is wrong. Haiku also never
+gets an item with `"native": false`, one that holds an email address or phone number, or a run with
+`--no-native`.
 
 **Sign-ins.** `scout setup signin` lists the sites in [`signin/catalog.toml`](plugins/scout/signin/catalog.toml)
 (Google, Microsoft, GitHub, Reddit, Instagram, TikTok, Klook, Shopee, Lazada, Booking.com) plus

@@ -42,8 +42,10 @@ links only Codex found. Each page costs about 40k Codex tokens and 10 s.
 ITEMS mode then reads the top N URLs of the merged list (N=2 by default, each rank across
 queries and searches in turn). Each page is read by the search that found it: the local
 Crawl4AI (through the gate) for pages your own search found, Codex for the rest it found, and
-Claude's WebFetch (through the gate) for pages only Claude found. Then the local Ollama
-model answers `ask` from those pages only. It writes OUT_DIR/<id>.json (discovery, pages
+Claude's WebFetch (through the gate) for pages only Claude found. Then the answer
+model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
+pages only. Haiku never gets an item with "native": false, one with an email address or a
+phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
     {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
      "neko_only": ["https://www.tripadvisor.com/..."],
@@ -84,6 +86,9 @@ SCOUT_ROOT = Path(__file__).absolute().parent.parent
 sys.path.insert(0, str(SCOUT_ROOT / "gate"))
 import web_gate
 
+sys.path.append(str(SCOUT_ROOT / "tools"))  # Tether loads this file by path
+import answer_model
+
 # systemd services and cron often start without ~/.local/bin, where node, claude and codex can live.
 os.environ["PATH"] = os.pathsep.join(
     [os.environ.get("PATH") or os.defpath, str(Path.home() / ".local" / "bin")]
@@ -91,10 +96,7 @@ os.environ["PATH"] = os.pathsep.join(
 
 SEARXNG_URL = "http://localhost:8888/search"
 CRAWL4AI_URL = "http://localhost:11235/md"
-OLLAMA_URL = "http://localhost:11434/api/chat"
 CRAWL4AI_ENV_FILE = Path.home() / ".config" / "crawl4ai" / ".llm.env"
-MODEL = "gemma4:12b"
-CONTEXT_TOKENS = 16_384
 HITS_PER_QUERY = 5
 PAGE_CHARS = 12_000  # two pages plus snippets stay inside the model's 16K context
 MIN_PAGE_CHARS = 200  # below this, Crawl4AI's "fit" cleanup likely ate the page
@@ -169,6 +171,10 @@ def main():
         log_union(item, discovery, mode="compare")
         print(comparison_chart(discovery))
         return
+    try:
+        answer_model.pick_model(answer_model.saved_choice())
+    except answer_model.ModelError as error:
+        sys.exit(f"web-facts: {error}")  # before any search spends time or usage
     items = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     out_dir = Path(sys.argv[2])
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -324,7 +330,10 @@ def research_item(item, pages_per_item, native_off=None, live=False):
             skipped.append({"url": result["url"], "reason": reason})
             continue
         pages[result["url"]] = text[:PAGE_CHARS]
-    extract = extract_answer(item["ask"], results, pages)
+    stay_local = native_off if native_off == "--no-native" else None
+    for text in (*item["queries"], item["ask"]):
+        stay_local = stay_local or native_refusal(item, text)
+    extract = extract_answer(item["ask"], results, pages, stay_local)
     found_by = {result["url"]: result["found_by"] for result in results}
     report = {
         "hits": discovery["hits"][LOCAL],
@@ -1017,7 +1026,7 @@ def _through_gate(tool_name, tool_input, fetch):
         web_gate.after_call(call, call_id, text or "", failed)
 
 
-def extract_answer(ask, results, pages):
+def extract_answer(ask, results, pages, stay_local=None):
     first_hits = [hit for result in results for hit in result["hits"][:1]]
     snippets = "\n".join(
         f"- {hit['title']} ({hit['url']}): {hit.get('snippet', '')}"
@@ -1046,29 +1055,18 @@ def extract_answer(ask, results, pages):
             "found": False,
         }
     question = f"Question: {ask}\n\nSearch snippets:\n{snippets}\n\n{page_blocks}"
-    reply = _post_json(
-        OLLAMA_URL,
-        {
-            "model": MODEL,
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0, "num_ctx": CONTEXT_TOKENS},
-            "messages": [
-                {"role": "system", "content": EXTRACT_PROMPT},
-                {"role": "user", "content": question},
-            ],
-        },
-    )
+    nothing = {"answer": None, "facts": [], "against": None, "found": False}
     try:
-        return json.loads(reply["message"]["content"])
+        model = answer_model.pick_model(answer_model.saved_choice(), stay_local)
+        reply = answer_model.ask_model(model, EXTRACT_PROMPT, question, as_json=True)
+    except answer_model.ModelError as error:
+        return {**nothing, "error": str(error)}  # the pages and the chart still count
+    try:
+        # Haiku has no JSON mode, so it may wrap the object in a code fence
+        extract = json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
     except ValueError:
-        return {
-            "answer": None,
-            "facts": [],
-            "against": None,
-            "found": False,
-            "error": "model reply was not JSON",
-        }
+        return {**nothing, "error": "model reply was not JSON"}
+    return {**extract, "answered_by": model}
 
 
 def _crawl(url, mode):

@@ -1,13 +1,15 @@
 """Set up, check and sign in to scout's local web stack.
 
 Usage:
-  scout setup [--plan] [--platform NAME] [--no-compare | --compare]
+  scout setup [--plan] [--platform NAME] [--no-compare | --compare] [--model NAME]
   scout setup signin [--sites NAME,NAME] [--plan]
   scout doctor
 
 `setup` runs every step below in order and skips the ones already done, so running it again
 is safe. `--plan` prints what it would do and changes nothing. `--platform` (with --plan)
 shows the plan for another machine: linux-amd64, linux-arm64, darwin-arm64 or darwin-amd64.
+`--model` chooses what answers web-facts and shrinks pages: gemma4:12b or gemma4:e2b in Ollama, or
+haiku through your Claude login. Without it, setup asks when the first is not there.
 `doctor` runs only the checks and prints how to fix each failure.
 
 Scout never edits a file you made: config files are written only when missing, and the
@@ -32,6 +34,10 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# gate/run starts Python with -I, which leaves this folder out
+sys.path.append(str(ROOT / "tools"))
+import answer_model
+
 HOME = Path.home()
 SCOUT_CONFIG_DIR = HOME / ".config" / "scout"
 CONFIG_FILE = SCOUT_CONFIG_DIR / "config.toml"
@@ -62,7 +68,12 @@ PLATFORMS = (
     "darwin-amd64",
     "windows-amd64",
 )
-LOCAL_MODEL = "gemma4:12b"
+HAIKU_COST = "sends page text to Anthropic and uses your Claude allowance"
+MODEL_CHOICES = {  # the first is what setup recommends
+    answer_model.DEFAULT_MODEL: "about an 8 GB download; free, and nothing leaves this computer",
+    answer_model.HAIKU: f"Claude Haiku, nothing to download; {HAIKU_COST}",
+    answer_model.SMALL_MODEL: "from a 4.6 GB download; free and local, but probably less accurate",
+}
 ENGINE_FAILING_PERCENT = 90  # share of an engine's searches that ended in an error
 STACK_TIMEOUT_SECONDS = 300  # the first Neko build downloads about 1 GB
 COMPARE_COST = (
@@ -80,7 +91,6 @@ URLS = {
     "crawl4ai": "http://127.0.0.1:11235/health",
     "cdp": "http://127.0.0.1:9222/json/version",
     "viewer": "http://127.0.0.1:8090/",
-    "ollama": "http://127.0.0.1:11434/api/tags",
 }
 NEKO_MCP = [
     "npx",
@@ -304,7 +314,11 @@ CONFIG_FILES = {
         "[neko]\n"
         "# Where you watch Neko and sign in. Change it if you publish the viewer elsewhere\n"
         "# (for example over Tailscale: tailscale serve --bg --tcp 8090 tcp://127.0.0.1:8090).\n"
-        'viewer_url = "http://localhost:8090"\n'
+        'viewer_url = "http://localhost:8090"\n\n'
+        "[answers]\n"
+        "# What answers web-facts and shrinks pages for condense-url. A model in Ollama, or haiku for\n"
+        "# Claude Haiku. Without a line here: gemma4:12b if Ollama has it, else haiku.\n"
+        '# model = "gemma4:12b"\n'
     ),
     STACK_ENV: lambda: (
         "# Read by stack/compose.yaml. The ports are fixed there, since the tools expect them.\n"
@@ -577,29 +591,68 @@ def apply_stack():
     )
 
 
-def check_ollama():
-    try:
-        with urllib.request.urlopen(URLS["ollama"], timeout=3) as response:
-            models = [model["name"] for model in json.load(response).get("models", [])]
-    except (OSError, ValueError):
-        return (
-            False,
-            "Ollama is not running (web-facts answers and condense-url need it)",
-        )
-    if LOCAL_MODEL in models:
-        return True, f"{LOCAL_MODEL} ready"
-    return False, f"{LOCAL_MODEL} not pulled"
+def check_model(choice):
+    def check():
+        try:
+            model = answer_model.pick_model(choice)
+        except answer_model.ModelError as error:
+            return False, str(error)
+        if model != answer_model.HAIKU:
+            return True, f"{model}, on this computer"
+        if choice:
+            return True, f"Claude Haiku ({HAIKU_COST})"
+        problem = answer_model.local_problem(answer_model.DEFAULT_MODEL)
+        return False, f"{problem}, so Claude Haiku answers for now ({HAIKU_COST})"
+
+    return check
 
 
 def ollama_missing():
-    return not answers(URLS["ollama"], timeout=3)
+    return answer_model.local_models() is None
 
 
-def apply_ollama():
-    code, output = run(["ollama", "pull", LOCAL_MODEL], timeout=3600)
-    if code != 0:
-        raise RuntimeError(output[-500:])
-    return f"pulled {LOCAL_MODEL}"
+def apply_ollama(model):
+    def apply():
+        code, output = run(["ollama", "pull", model], timeout=3600)
+        if code != 0:
+            raise RuntimeError(output[-500:])
+        return f"pulled {model}"
+
+    return apply
+
+
+def model_step(choice):
+    """The step for the chosen answer model, or for the default one when none is chosen."""
+    if choice == answer_model.HAIKU:
+        return Step(
+            "Answer model (Claude Haiku)",
+            check_model(choice),
+            hints={
+                "any": "run `claude` and sign in, or use a local model: "
+                f"`scout setup --model {answer_model.DEFAULT_MODEL}`"
+            },
+            optional=True,
+        )
+    model = choice or answer_model.DEFAULT_MODEL
+    size = MODEL_CHOICES.get(model, "its download size is on ollama.com")
+    instead = (
+        f". Or use Claude Haiku ({HAIKU_COST}): `scout setup --model "
+        f"{answer_model.HAIKU}`"
+    )
+    return Step(
+        f"Answer model ({model})",
+        check_model(choice),
+        apply_ollama(model),
+        f"pull {model} into Ollama ({size})",
+        {
+            "darwin": "install Ollama (brew install ollama, then `ollama serve`, or the app from ollama.com)"
+            + instead,
+            "linux": "install Ollama: curl -fsSL https://ollama.com/install.sh | sh"
+            + instead,
+        },
+        optional=True,
+        needs_user=ollama_missing,
+    )
 
 
 def crawl4ai_token():
@@ -815,7 +868,7 @@ def check_duplicate_hooks():
     return True, "no second copy of the gate"
 
 
-def steps():
+def steps(choice):
     return [
         Step(
             "Python 3.11+",
@@ -906,18 +959,7 @@ def steps():
             "add ~/.codex/agents/web-researcher.toml",
             optional=True,
         ),
-        Step(
-            f"Local model ({LOCAL_MODEL})",
-            check_ollama,
-            apply_ollama,
-            f"pull {LOCAL_MODEL} into Ollama (about 8 GB)",
-            {
-                "darwin": "install Ollama (brew install ollama, then `ollama serve`, or the app from ollama.com)",
-                "linux": "install Ollama: curl -fsSL https://ollama.com/install.sh | sh",
-            },
-            optional=True,
-            needs_user=ollama_missing,
-        ),
+        model_step(choice),
         Step(
             "One copy of the gate",
             check_duplicate_hooks,
@@ -943,7 +985,7 @@ def hint(step, platform_name, detail):
     return hint_for(step.hints, platform_name)
 
 
-def setup(plan_only=False, platform_name=None, compare=None):
+def setup(plan_only=False, platform_name=None, compare=None, model=None):
     platform_name = platform_name or detect_platform()
     print(
         f"scout setup for {platform_name}{' (plan only, nothing changes)' if plan_only else ''}\n"
@@ -953,8 +995,13 @@ def setup(plan_only=False, platform_name=None, compare=None):
             "Windows is not supported yet. Run scout inside WSL2, with Docker Desktop's WSL backend."
         )
     other_machine = platform_name != detect_platform()
+    model = model or (None if other_machine else choose_model(plan_only))
+    if model and not plan_only:
+        save_model(model)
+    elif model:
+        set_setting("answers", "model", json.dumps(model), plan_only)
     blocked = []
-    for step in steps():
+    for step in steps(model or answer_model.saved_choice()):
         # A plan for another machine shows every step as on a fresh one: this machine's state says nothing about it.
         done, detail = (
             (step.done_on_fresh_machine, "(fresh machine)")
@@ -988,28 +1035,60 @@ def setup(plan_only=False, platform_name=None, compare=None):
             )
         print(f"  done  {step.name}: {result}")
     if compare is not None:
-        set_compare(compare, plan_only)
+        set_setting("compare", "enabled", str(compare).lower(), plan_only)
     print_compare_status()
     print_next_steps(blocked, plan_only)
 
 
-def set_compare(enabled, plan_only):
+def choose_model(plan_only):
+    """Asks which model answers, when nobody has chosen and the default one is not there. None
+    when there is nothing to ask or nobody to ask."""
+    is_settled = (
+        answer_model.saved_choice()
+        or answer_model.local_problem(answer_model.DEFAULT_MODEL) is None
+    )
+    if plan_only or is_settled or not sys.stdin.isatty():
+        return None
+    print("Which model should answer web-facts questions and shrink long pages?\n")
+    names = list(MODEL_CHOICES)
+    for number, name in enumerate(names, start=1):
+        print(f"  {number}. {name}: {MODEL_CHOICES[name]}")
+    while True:
+        answer = input("\nNumber (blank for 1): ").strip() or "1"
+        if answer in {str(number) for number in range(1, len(names) + 1)}:
+            print()
+            return names[int(answer) - 1]
+
+
+def save_model(model):
+    """Before the steps run, since one of them pulls the chosen model."""
+    if not CONFIG_FILE.exists():
+        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.write_text(CONFIG_FILES[CONFIG_FILE]())
+    if config_problem(CONFIG_FILE):
+        return  # the Config files step says what is wrong with it
+    set_setting("answers", "model", json.dumps(model), plan_only=False)
+
+
+def set_setting(section, key, value, plan_only):
+    """Sets one line of config.toml and leaves the rest as the user wrote it. `value` is TOML."""
+    setting = f"{key} = {value}"
     if plan_only or not CONFIG_FILE.exists():
-        print(f"\n  would set [compare] enabled = {str(enabled).lower()}")
+        print(f"\n  would set [{section}] {setting}")
         return
-    setting = f"enabled = {str(enabled).lower()}"
+    header = f"[{section}]"
     lines = CONFIG_FILE.read_text().splitlines()
-    in_compare = found = False
+    in_section = found = False
     for number, line in enumerate(lines):
         if line.strip().startswith("["):
-            in_compare = line.strip() == "[compare]"
-        elif in_compare and line.split("=")[0].strip() == "enabled":
+            in_section = line.strip() == header
+        elif in_section and line.split("=")[0].strip() == key:
             lines[number] = setting
             found = True
-    if not found and "[compare]" in lines:
-        lines.insert(lines.index("[compare]") + 1, setting)
+    if not found and header in lines:
+        lines.insert(lines.index(header) + 1, setting)
     elif not found:
-        lines += ["", "[compare]", setting]
+        lines += ["", header, setting]
     CONFIG_FILE.write_text("\n".join(lines) + "\n")
 
 
@@ -1187,7 +1266,7 @@ def doctor():
     platform_name = detect_platform()
     print(f"scout doctor on {platform_name}\n")
     failures = 0
-    for step in steps():
+    for step in steps(answer_model.saved_choice()):
         done, detail = step.check()
         if done:
             print(f"  ok    {step.name}: {detail}")
@@ -1223,6 +1302,7 @@ def parse_arguments(argv):
     setup_parser.add_argument("--plan", action="store_true", help="change nothing")
     setup_parser.add_argument("--platform", choices=PLATFORMS, help="with --plan")
     setup_parser.add_argument("--compare", action=argparse.BooleanOptionalAction)
+    setup_parser.add_argument("--model", choices=MODEL_CHOICES)
     signin_parser = setup_parser.add_subparsers(dest="what").add_parser(
         "signin", allow_abbrev=False
     )
@@ -1238,9 +1318,11 @@ def parse_arguments(argv):
                 "--platform only works with --plan: setup installs for the machine it runs on"
             )
         if arguments.what == "signin" and (
-            arguments.platform or arguments.compare is not None
+            arguments.platform or arguments.compare is not None or arguments.model
         ):
-            setup_parser.error("--platform and --compare do not go with signin")
+            setup_parser.error(
+                "--platform, --compare and --model do not go with signin"
+            )
     return arguments
 
 
@@ -1251,7 +1333,7 @@ def main(argv=None):
     elif arguments.what == "signin":
         signin(arguments.sites, arguments.plan)
     else:
-        setup(arguments.plan, arguments.platform, arguments.compare)
+        setup(arguments.plan, arguments.platform, arguments.compare, arguments.model)
 
 
 if __name__ == "__main__":

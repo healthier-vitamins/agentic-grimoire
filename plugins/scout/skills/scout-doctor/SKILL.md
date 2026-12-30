@@ -8,6 +8,6 @@ It exits 0 when every required piece works, and 1 when one fails or Python 3.11+
 
 - For each `FAIL` line, do its `fix:` when the fix is `scout setup` (run it) or a container
   restart; hand the user any fix that installs software or changes their system settings.
-- A `warn` line is optional (search engines, Codex extras, the local model). Mention it once; do
+- A `warn` line is optional (search engines, Codex extras, the answer model). Mention it once; do
   not fix it unless the user asks.
 - After fixing, run `scout doctor` again and report the final lines, with the Neko viewer address.
