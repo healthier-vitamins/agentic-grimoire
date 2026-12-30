@@ -34,7 +34,9 @@ call `python3` directly. Without 3.11, a hook lets the call through ungated, and
 - **Neko.** The Google Chrome image has an Apple-chip build, so Neko builds natively. Docker on a
   Mac passes no GPU through, so Chrome renders in software.
 - **Chrome's DevTools port** listens only inside the container, so `socat` in the Neko image
-  forwards it to the published port (`stack/neko/Dockerfile`).
+  forwards it to the published port (`stack/neko/Dockerfile`). The port has no password: any
+  program on your computer can drive Neko's Chrome, with the accounts signed in there. Other
+  devices cannot reach it, but a container on Docker Desktop can reach ports on the Mac itself.
 - **Ollama** runs on the Mac itself (`brew install ollama`), not in Docker, so it uses the GPU.
 - **Notifications** about a challenge waiting in Neko use `osascript` on a Mac and `notify-send`
   on Linux.
