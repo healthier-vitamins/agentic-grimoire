@@ -536,12 +536,22 @@ def apply_stack():
         "SCOUT_NEKO_BASE", "ghcr.io/m1k1o/neko/google-chrome:latest"
     )
     code, output = run(["docker", "pull", "-q", neko_base], timeout=1800)
+    # The viewer comes from the same container, so there Chrome has stopped by itself: `compose up`
+    # sees a running container and leaves it as it is.
+    is_chrome_stopped = answers(URLS["viewer"]) and not answers(URLS["cdp"])
     broken = broken_services() if code == 0 else []
     if broken:
         remake = ["up", "-d", "--build", "--force-recreate", "--no-deps", *broken]
         code, output = run(compose(*remake), timeout=1800)
     if code == 0:
         code, output = run(compose("up", "-d", "--build"), timeout=1800)
+    is_restarting = code == 0 and is_chrome_stopped and not answers(URLS["cdp"])
+    if is_restarting:
+        restart_code, output = run(compose("restart", "neko"), timeout=120)
+        if restart_code != 0:
+            raise RuntimeError(
+                f"Chrome has stopped inside Neko, and restarting it failed:\n{output[-1500:]}"
+            )
     if code != 0:
         cause = ""
         if re.search(PORT_TAKEN, output):
@@ -557,7 +567,10 @@ def apply_stack():
         done, detail = check_stack()
         if done:
             remade = f"remade {', '.join(broken)}; " if broken else ""
-            return f"{remade}running with the current config"
+            restarted = (
+                "restarted Neko, whose Chrome had stopped; " if is_restarting else ""
+            )
+            return f"{remade}{restarted}running with the current config"
         time.sleep(3)
     raise RuntimeError(
         f"the stack started but is {detail} after {STACK_TIMEOUT_SECONDS}s; see `{' '.join(compose('logs'))}`"

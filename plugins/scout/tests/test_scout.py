@@ -329,6 +329,37 @@ def test_a_rerun_remakes_only_the_broken_container(scout, offline, monkeypatch):
     assert [command[-2:] for command in forced] == [["--no-deps", "searxng"]]
 
 
+@pytest.mark.parametrize("restart_works", [True, False], ids=["works", "fails"])
+def test_a_rerun_restarts_neko_when_only_its_chrome_stopped(
+    scout, offline, monkeypatch, restart_works
+):
+    commands = []
+
+    def docker(command, timeout=60):
+        commands.append(command)
+        is_restart = command[-2:] == ["restart", "neko"]
+        return (
+            (1, "no such service: neko")
+            if is_restart and not restart_works
+            else (0, "")
+        )
+
+    def answers(url, timeout=5):
+        has_restarted = any("restart" in command for command in commands)
+        return url != scout.URLS["cdp"] or has_restarted
+
+    scout.apply_config()
+    monkeypatch.setattr(scout, "run", docker)
+    monkeypatch.setattr(scout, "answers", answers)
+    if restart_works:
+        assert "restarted Neko" in scout.apply_stack()
+    else:
+        with pytest.raises(
+            RuntimeError, match="restarting it failed:\nno such service"
+        ):
+            scout.apply_stack()
+
+
 @pytest.mark.parametrize(
     "words, code",
     [
