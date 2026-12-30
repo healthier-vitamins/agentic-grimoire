@@ -5,6 +5,7 @@ import http.server
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -15,9 +16,9 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tether import answers, probes, setup_flow
+from tether import answers, doctor, probes, setup_flow
 from tether.doctor import service_fingerprint
-from tether.host import is_active, is_holding
+from tether.host import is_active, is_holding, is_listening
 from tether.install import Install, SetupError
 
 from .conftest import free_port
@@ -1049,7 +1050,7 @@ def test_a_clock_stepped_back_leaves_a_healthy_install_healthy(machine, cloud, c
 def test_doctor_does_not_pass_a_hub_that_refuses_every_search(machine, cloud, capsys):
     _ok(machine, capsys, *CLOUDFLARE, transport=cloud.transport)
     devices = machine.config / "devices.toml"
-    devices.write_text(devices.read_text().replace('["web_search"]', "[]"))
+    devices.write_text(devices.read_text().replace('"web_search", ', ""))
 
     assert machine.doctor(cloud.transport) == 1
 
@@ -1127,6 +1128,49 @@ def test_doctor_reports_the_cause_alone(machine, capsys, broken, only_failure):
     output = capsys.readouterr().out
     failures = re.findall(r"^  FAIL  ([^:]+):", output, re.MULTILINE)
     assert failures == [only_failure], output
+
+
+@pytest.mark.parametrize("server", ["hub", "nexus"])
+def test_doctor_names_the_port_another_program_took_from_a_service(machine, capsys, server):
+    _ok(machine, capsys, *TAILSCALE)
+    _fake_systemctl("disable", f"tether-{server}.service")
+
+    with _another_program(machine.ports[server.upper()]) as port:
+        assert machine.doctor() == 1
+
+    output = capsys.readouterr().out
+    assert f"FAIL  tether-{server}.service: another program holds port {port}" in output, output
+    assert f"TETHER_SETUP_{server.upper()}_PORT=<another port>" in output
+
+
+def test_doctor_names_the_serve_port_another_program_took(machine, capsys):
+    _ok(machine, capsys, *TAILSCALE)
+    for process_id in json.loads((machine.state / "proxies.json").read_text()).values():
+        os.kill(process_id, signal.SIGKILL)  # Tailscale's entry stays, without its listener
+    port = machine.ports["SERVE"]
+    assert probes.wait_until(lambda: not is_listening("127.0.0.1", port), 5)
+
+    with _another_program(port):
+        assert machine.doctor() == 1
+
+    output = capsys.readouterr().out
+    assert "FAIL  front door: something other than the hub answers" in output, output
+    assert "TETHER_SETUP_SERVE_PORT=<another port>" in output and "MagicDNS" not in output
+
+
+def test_doctor_keeps_the_magicdns_advice_when_the_name_leads_nowhere(machine, monkeypatch, capsys):
+    _ok(machine, capsys, *TAILSCALE)
+    monkeypatch.setattr(doctor, "_addresses_of", lambda name: set())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(doctor, "list_tools", _refuse_to_connect)
+        assert machine.doctor() == 1
+
+    assert "check that MagicDNS is on here" in capsys.readouterr().out
+
+
+def _refuse_to_connect(url: str, secret: str = "") -> list[str]:
+    raise ConnectionError(url)
 
 
 def test_advice_about_nexus_fits_one_computer_and_names_its_service(machine, monkeypatch, capsys):

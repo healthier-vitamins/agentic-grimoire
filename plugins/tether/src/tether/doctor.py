@@ -8,6 +8,7 @@ checks, so the two never disagree about what "working" means.
 
 import hashlib
 import shutil
+import socket
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -16,7 +17,7 @@ import httpx
 
 from tether import web_search as web_search_module
 from tether.devices import load_devices
-from tether.host import is_active, is_lingering, loaded_by
+from tether.host import is_active, is_holding, is_lingering, is_listening, loaded_by
 from tether.install import PRIVATE_FILE_MODE, ROLES_BY_MODE, Install, SetupError, env_values
 from tether.probes import NEXUS_CHECK_PATH, ask_hub_about_nexus, http_answer, list_tools
 from tether.tailscale import Tailnet, own_host, read_tailnet, serve_target
@@ -214,6 +215,8 @@ def _check_service(install: Install, role: str) -> str:
     unit = install.unit(role)
     if not install.unit_path(role).is_file():  # e.g. setup stopped with cloudflared taken down
         raise SetupError("the service is not there", you="run setup again")
+    if role != "cloudflared":
+        _require_own_port(install, role)
     if not is_active(unit):
         raise SetupError(
             "the service is not running",
@@ -227,6 +230,28 @@ def _check_service(install: Install, role: str) -> str:
             you="run setup again to restart it",
         )
     return "running"
+
+
+def _require_own_port(install: Install, role: str) -> None:
+    """A service that lost its port starts over and over, so a restart cannot help."""
+    try:
+        url = httpx.URL(nexus_url(install) if role == "nexus" else hub_local_url(install))
+        address, port = url.host, url.port or 80
+        is_lost = is_listening(address, port) and not is_holding(install.unit(role), address, port)
+    except (OSError, httpx.InvalidURL):  # edited by hand to no real address
+        return
+    if is_lost:
+        raise SetupError(
+            f"another program holds port {port} on {address}, which this service needs",
+            you=_free_the_port(port, f"TETHER_SETUP_{role.upper()}_PORT"),
+        )
+
+
+def _free_the_port(port: int, variable: str) -> str:
+    return (
+        f"find it with `sudo ss -ltnp 'sport = :{port}'` and stop it, or run setup again"
+        f" with {variable}=<another port>"
+    )
 
 
 def is_behind(install: Install, role: str, unit_text: str, settings: str) -> bool:
@@ -361,6 +386,14 @@ def _check_tailnet_door(install: Install, state: dict) -> str:
     try:
         tools = list_tools(url)
     except Exception as error:  # the MCP client raises many kinds, some grouped
+        # The hub answered behind this door, so with the name right the door leads elsewhere.
+        is_name_right = tailnet.address in _addresses_of(tailnet.dns_name)
+        if is_name_right and is_listening(tailnet.address, install.serve_port):
+            raise SetupError(
+                f"something other than the hub answers at {url} ({type(error).__name__}), so"
+                f" another program probably holds port {install.serve_port}",
+                you=_free_the_port(install.serve_port, "TETHER_SETUP_SERVE_PORT"),
+            ) from None
         raise SetupError(
             f"signing in at {url} failed ({type(error).__name__})",
             you="check that MagicDNS is on here: `tailscale set --accept-dns=true`",
@@ -368,6 +401,14 @@ def _check_tailnet_door(install: Install, state: dict) -> str:
     if "web_search" not in tools:
         raise SetupError(f"{url} does not offer web_search", you="run setup again")
     return f"{url} lets you in and offers web_search"
+
+
+def _addresses_of(name: str) -> set[str]:
+    """The IPv4 addresses this computer finds for a name; none when it does not resolve."""
+    try:
+        return {str(entry[4][0]) for entry in socket.getaddrinfo(name, None, socket.AF_INET)}
+    except OSError:
+        return set()
 
 
 def _check_published(state: dict, transport: httpx.BaseTransport | None) -> str:
