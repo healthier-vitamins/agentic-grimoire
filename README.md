@@ -55,9 +55,15 @@ _To pick skills one by one, drop the `-s` list. The picker groups them under Gri
 
 ### Guidelines
 
-The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from the next session.
+The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from that session on.
 
 Updates arrive with the plugin. In Claude Code, run `/plugin`, open **Marketplaces**, select `agentic-grimoire` and turn on auto-update. Do this once per computer.
+
+**Cloud sessions and Claude projects** do not see what is on your computer. Add the plugin to your claude.ai account once, and new cloud sessions and the threads of every project load it:
+
+1. Open [claude.ai/customize/plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace** and enter `healthier-vitamins/agentic-grimoire`.
+2. Select **grimoire** (and **personal** if you want those skills), then **Add**.
+3. Turn on **Sync automatically** for the marketplace.
 
 To go without them, set `GRIMOIRE_GUIDELINES` to `off` under `env` in `~/.claude/settings.json`, then run the matching Remove prompt below.
 
