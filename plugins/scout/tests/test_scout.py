@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -114,6 +115,8 @@ def test_images_and_mcp_servers_are_pinned(scout):
     for arguments in (both for pair in scout.MCP_SERVERS.values() for both in pair):
         if "npx" in arguments:
             assert re.search(r"@\d+\.\d+\.\d+$", arguments[arguments.index("-y") + 1])
+    connector = (scout.ROOT / "bin" / "neko-mcp").read_text()
+    assert re.search(r"npx -y patchright-mcp@\d+\.\d+\.\d+ ", connector)
 
 
 def test_the_rule_comes_from_the_link_in_claude_and_from_the_hook_elsewhere(
@@ -508,6 +511,97 @@ def test_a_changed_token_is_registered_again(scout, offline, monkeypatch, cli):
     with pytest.raises(RuntimeError) as failure:
         scout.apply_mcp(cli)()
     assert token not in str(failure.value)
+
+
+@pytest.mark.parametrize("cli", ["claude", "codex"])
+def test_a_connector_registered_without_the_crash_fix_is_registered_again(
+    scout, offline, monkeypatch, cli
+):
+    scout.apply_config()
+    unfixed = "npx -y patchright-mcp@0.0.68 --cdp-endpoint http://127.0.0.1:9222"
+    another_browser = (
+        "npx -y patchright-mcp@0.0.68 --cdp-endpoint http://127.0.0.1:4444"
+    )
+    entries = {
+        "searxng": "http://localhost:8888",
+        "crawl4ai": "http://localhost:11235/mcp/sse",
+        "neko-browser": unfixed,
+        "neko-browser-2": unfixed,
+        "neko-browser-3": another_browser,
+    }
+
+    def mcp(command, timeout=60):
+        action = command[2]
+        if action == "get":
+            return 0, entries[command[3]]
+        if action == "remove":
+            del entries[command[-1]]
+        if action == "add":
+            separator = command.index("--")
+            entries[command[separator - 1]] = " ".join(command[separator + 1 :])
+        return 0, ""
+
+    monkeypatch.setattr(scout.shutil, "which", lambda name: name)
+    monkeypatch.setattr(scout, "run", mcp)
+    done, detail = scout.check_mcp(cli)()
+    assert not done
+    assert "neko-browser, neko-browser-2 runs without scout's crash fix" in detail
+    scout.apply_mcp(cli)()
+    for name in ("neko-browser", "neko-browser-2"):
+        assert "/bin/neko-mcp --cdp-endpoint http://127.0.0.1:9222" in entries[name]
+    assert entries["neko-browser-3"] == another_browser
+    assert scout.check_mcp(cli)()[0]
+
+
+# The part of patchright-core 1.58.2's CRBrowser that crashed: it asserts on the profile id.
+CRASHING_BROWSER = """
+class CRBrowser {
+  constructor(session) { this._session = session; this.seen = []; }
+  _onAttachedToTarget({ targetInfo }) {
+    if (targetInfo.type === "browser") return;
+    if (!targetInfo.browserContextId) throw new Error("targetInfo: no browserContextId");
+    this.seen.push(targetInfo.type);
+  }
+}
+module.exports = { CRBrowser };
+"""
+ATTACH_TO_THREE_TARGETS = """
+const { CRBrowser } = require(process.argv[2]);
+const detached = [];
+const session = { createChildSession: (id) => ({ detach: async () => detached.push(id) }) };
+const browser = new CRBrowser(session);
+browser._onAttachedToTarget({ sessionId: "a", targetInfo: { type: "browser" } });
+browser._onAttachedToTarget({ sessionId: "b", targetInfo: { type: "service_worker" } });
+browser._onAttachedToTarget({ sessionId: "c", targetInfo: { type: "page", browserContextId: "1" } });
+console.log(JSON.stringify({ detached, seen: browser.seen }));
+"""
+
+
+def test_the_connector_survives_a_target_without_a_profile(scout, tmp_path):
+    """An `npx` that runs a stand-in patchright-core, so bin/neko-mcp itself is under test."""
+    plugin = tmp_path / "a folder" / "scout"  # NODE_OPTIONS splits on unquoted spaces
+    for part in ("bin/neko-mcp", "neko/skip-targets-without-profile.cjs"):
+        (plugin / part).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(scout.ROOT / part, plugin / part)
+    browser = (
+        tmp_path / "patchright-core" / "lib" / "server" / "chromium" / "crBrowser.js"
+    )
+    browser.parent.mkdir(parents=True)
+    browser.write_text(CRASHING_BROWSER)
+    script = tmp_path / "attach.js"
+    script.write_text(ATTACH_TO_THREE_TARGETS)
+    npx = tmp_path / "npx"
+    npx.write_text(f'#!/bin/sh\nexec node "{script}" "{browser}"\n')
+    npx.chmod(0o755)
+    result = subprocess.run(
+        [plugin / "bin" / "neko-mcp"],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"detached": ["b"], "seen": ["page"]}
 
 
 def test_uninstall_covers_what_setup_adds(scout):

@@ -93,9 +93,7 @@ URLS = {
     "viewer": "http://127.0.0.1:8090/",
 }
 NEKO_MCP = [
-    "npx",
-    "-y",
-    "patchright-mcp@0.0.68",
+    str(CURRENT_LINK / "bin" / "neko-mcp"),
     "--cdp-endpoint",
     "http://127.0.0.1:9222",
     "--snapshot-mode",
@@ -713,6 +711,32 @@ def holds_stale_token(cli, entry):
         return False  # the Config files step says what is wrong with the token file
 
 
+def skips_the_connector_fix(name, entry):
+    """Whether a neko-browser server is registered without bin/neko-mcp, as scout once did.
+
+    `entry` is what `mcp get` printed. One set up for another browser is left alone.
+
+    >>> skips_the_connector_fix("neko-browser", "npx patchright-mcp@0.0.68 http://127.0.0.1:9222")
+    True
+    >>> skips_the_connector_fix("neko-browser", "scout/current/bin/neko-mcp http://127.0.0.1:9222")
+    False
+    """
+    return "patchright-mcp" in entry and not points_elsewhere(name, entry)
+
+
+def outdated_mcp(cli, present):
+    """The registered servers scout must add again: an old Crawl4AI token, or no connector fix."""
+    outdated = []
+    for name, entry in present.items():
+        if name == "crawl4ai":
+            is_outdated = holds_stale_token(cli, entry)
+        else:
+            is_outdated = skips_the_connector_fix(name, entry)
+        if is_outdated:
+            outdated.append(name)
+    return outdated
+
+
 def check_mcp(cli):
     def check():
         if not shutil.which(cli):
@@ -728,10 +752,13 @@ def check_mcp(cli):
                 f"; {', '.join(elsewhere)} points elsewhere and is left as it is "
                 f"(for scout's, `{cli} mcp remove <name>`, then `scout setup`)"
             )
-        stale = "crawl4ai" in present and holds_stale_token(cli, present["crawl4ai"])
-        if stale:
+        outdated = outdated_mcp(cli, present)
+        if "crawl4ai" in outdated:
             detail += f"; crawl4ai holds a different token from {CRAWL4AI_ENV}"
-        return (not missing and not stale), detail
+        without_fix = [name for name in outdated if name != "crawl4ai"]
+        if without_fix:
+            detail += f"; {', '.join(without_fix)} runs without scout's crash fix"
+        return (not missing and not outdated), detail
 
     return check
 
@@ -739,12 +766,12 @@ def check_mcp(cli):
 def apply_mcp(cli):
     def apply():
         present = registered_mcp(cli)
-        if "crawl4ai" in present and holds_stale_token(cli, present["crawl4ai"]):
+        for name in outdated_mcp(cli, present):
             scope = ["--scope", "user"] if cli == "claude" else []
-            code, output = run([cli, "mcp", "remove", *scope, "crawl4ai"])
+            code, output = run([cli, "mcp", "remove", *scope, name])
             if code != 0:
-                raise RuntimeError(f"{cli} mcp remove crawl4ai failed: {output[-300:]}")
-            del present["crawl4ai"]
+                raise RuntimeError(f"{cli} mcp remove {name} failed: {output[-300:]}")
+            del present[name]
         added = []
         for name, (claude_arguments, codex_arguments) in MCP_SERVERS.items():
             if name in present:

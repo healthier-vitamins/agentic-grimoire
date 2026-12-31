@@ -1,0 +1,6 @@
+#!/bin/sh
+# The MCP server behind neko-browser, -2 and -3: patchright-mcp, with a fix loaded into it first
+# (see neko/skip-targets-without-profile.cjs). The quotes keep a folder name with spaces whole.
+root=$(cd "$(dirname "$0")/.." && pwd)
+NODE_OPTIONS="$NODE_OPTIONS --require \"$root/neko/skip-targets-without-profile.cjs\"" \
+  exec npx -y patchright-mcp@0.0.68 "$@"

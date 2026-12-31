@@ -51,9 +51,7 @@ class McpServer:
     def __init__(self):
         self.process = subprocess.Popen(
             [
-                "npx",
-                "-y",
-                "patchright-mcp@0.0.68",
+                PLUGIN / "bin" / "neko-mcp",
                 "--cdp-endpoint",
                 CDP,
                 "--snapshot-mode",
