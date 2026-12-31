@@ -1,5 +1,7 @@
 import doctest
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -7,15 +9,12 @@ from pathlib import Path
 import sync
 
 
-def run_hook(home, **extra):
+def run_hook(home, script=sync.__file__, **extra):
     environment = {"PATH": os.environ["PATH"], "HOME": str(home), **extra}
-    subprocess.run(
-        [sys.executable, sync.__file__],
-        env=environment,
-        check=True,
-        input="",
-        text=True,
-    )
+    command = [sys.executable, script]
+    return subprocess.run(
+        command, env=environment, check=True, capture_output=True, text=True
+    ).stdout
 
 
 def test_docstring_examples():
@@ -46,6 +45,22 @@ def test_existing_install_is_updated_once_and_own_text_is_kept(tmp_path):
     assert "old rule" not in first
     assert "## Keeping the User Posted" in (tmp_path / ".codex/AGENTS.md").read_text()
     assert (tmp_path / ".codex/agents/researcher.toml").exists()
+
+
+def test_claude_is_told_to_read_the_file_only_when_it_changed(tmp_path):
+    context = json.loads(run_hook(tmp_path))["hookSpecificOutput"]["additionalContext"]
+    assert str(tmp_path / ".claude/CLAUDE.md") in context
+    assert run_hook(tmp_path) == ""
+
+
+def test_retired_plugin_copy_leaves_a_newer_file_alone(tmp_path):
+    retired = tmp_path / "retired"
+    shutil.copytree(Path(sync.__file__).parent, retired / "guidelines")
+    (retired / ".orphaned_at").touch()
+    home = tmp_path / "home"
+    home.mkdir()
+    run_hook(home, script=retired / "guidelines/sync.py")
+    assert list(home.iterdir()) == []
 
 
 def test_switched_off_writes_nothing(tmp_path):
