@@ -298,6 +298,8 @@ def test_rate_limit_rests_site_but_keeps_crawl4ai(clock):
         '{"id": 403, "name": "garden hose"}',
         "The talk is in room 403",
         "# demo\n\nSolves hCaptcha and reCAPTCHA widgets in your own test pages.",
+        "ok: the test expects status 403 for an anonymous caller",
+        "Blocked by anti-bot protection: Structural: minimal_text (271 bytes)",
         "Press and hold the button. The DataDome and PerimeterX docs explain more.",
     ],
 )
@@ -316,10 +318,7 @@ def test_a_number_or_a_word_in_ordinary_content_is_not_a_block(answer, clock):
         "HTTP/2 429 \r\nretry-after: 24",
         "Exit code 22\nThe requested URL returned error: 403",
         "ERROR 429: Too Many Requests.",
-        "429",
-        "local_rate_limited\n429",
-        "429 text/plain",
-        "<html></html>\n403 text/html; charset=utf-8\n",
+        '{"url": "https://code.example.com/a", "status_code": 403}',
         "<title>Access Denied</title>",
         "Error 1015 You are being rate limited",
     ],
@@ -883,3 +882,56 @@ def test_a_feature_crawl4ai_has_switched_off_does_not_rest_the_site(clock):
     web_gate.after_call(call, "t1", refusal, failed=True)
     clock.pause(60)
     assert web_gate.before_call(call, "t2") is None
+
+
+ASK_STATUS = "curl -s -w '%{http_code}' https://code.example.com/a"
+
+
+@pytest.mark.parametrize(
+    ("command", "output", "rests"),
+    [
+        (ASK_STATUS, "429", True),
+        (ASK_STATUS, "local_rate_limited\n429", True),
+        (ASK_STATUS, "429 text/plain", True),
+        (ASK_STATUS, "<html></html>\n403 text/html; charset=utf-8\n", True),
+        # a number curl was not asked for, such as a file size from another command
+        ("curl -s https://code.example.com/a; wc -c < b", "403", False),
+        # two sites: the text does not say which one refused
+        (f"{ASK_STATUS} https://docs.example.org/b", "200\n403", False),
+    ],
+)
+def test_a_printed_status_rests_only_the_site_that_sent_it(
+    command, output, rests, clock
+):
+    call = web_gate.describe_call("Bash", {"command": command})
+    web_gate.after_call(call, "t1", output, False)
+    refusal = web_gate.before_call(md_call("https://code.example.com/b"), "t2")
+    assert ("rests it" in (refusal or "")) is rests
+
+
+def test_the_owners_own_site_is_never_rested(clock, monkeypatch):
+    monkeypatch.setattr(
+        web_gate,
+        "_scout_setting",
+        lambda section, key, default: (
+            ["app.example.com"] if (section, key) == ("gate", "own_sites") else default
+        ),
+    )
+    web_gate.after_call(
+        md_call("https://example.com/a"), "t1", "Just a moment...", False
+    )
+    assert web_gate.before_call(md_call("https://example.com/b"), "t2") is None
+
+
+@pytest.mark.parametrize(
+    ("address", "sites"),
+    [
+        ("https://example.com$path", ("example.com",)),
+        ("https://example.com/${page}?q=1", ("example.com",)),
+        ("$address", None),
+        ("https://$host/page", None),
+    ],
+)
+def test_a_shell_variable_is_not_part_of_a_site(address, sites):
+    call = web_gate.describe_call("Bash", {"command": f'curl -s "{address}"'})
+    assert (call.sites if call else None) == sites

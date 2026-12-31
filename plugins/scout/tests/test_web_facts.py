@@ -1,6 +1,7 @@
 """Tests for tools/web_facts.py discovery. Run from the plugin folder: uvx --python 3.12 pytest tests"""
 
 import doctest
+import http.server
 import importlib.machinery
 import importlib.util
 import json
@@ -95,6 +96,8 @@ def test_the_google_helper_gets_the_result_count_through_the_link_it_was_loaded_
 def run(monkeypatch, tmp_path):
     """Runs research_item with fake searches and returns (report, the one web-log record)."""
     monkeypatch.setattr(web_facts, "NATIVE_CACHE", tmp_path / "native")
+    monkeypatch.setattr(web_facts.web_gate, "STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(web_facts.web_gate, "_notify", lambda *args: None)
     logged = []
     started = {"claude": threading.Event(), "codex": threading.Event()}
     monkeypatch.setattr(web_facts.web_gate, "_write_log", logged.append)
@@ -623,3 +626,163 @@ def test_a_claude_link_loses_the_leftover_of_an_escaped_ampersand():
     message = {"content": [{"type": "tool_result", "content": content}]}
     stream = json.dumps({"type": "user", "message": message})
     assert web_facts.parse_claude_stream(stream)[0]["url"] == "https://a.example/p?x=1"
+
+
+CODEX_LIMIT = "\n".join(
+    [
+        json.dumps({"type": "turn.started"}),
+        json.dumps({"type": "error", "message": "You've hit your usage limit."}),
+        json.dumps(
+            {
+                "type": "turn.failed",
+                "error": {"message": "You've hit your usage limit."},
+            }
+        ),
+    ]
+)
+
+
+def test_codex_at_its_usage_limit_says_so_and_is_left_alone_for_an_hour(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(web_facts.web_gate, "STATE_FILE", tmp_path / "state.json")
+    now = [1_800_000_000.0]
+    monkeypatch.setattr(web_facts.time, "time", lambda: now[0])
+    started = []
+
+    def refuse(command, **options):
+        started.append(command[0])
+        return subprocess.CompletedProcess(command, 1, CODEX_LIMIT, "Reading stdin")
+
+    monkeypatch.setattr(web_facts.subprocess, "run", refuse)
+    with pytest.raises(RuntimeError, match="exited 1: You've hit your usage limit"):
+        web_facts.codex_search("luma")
+    with pytest.raises(RuntimeError, match="paused until"):
+        web_facts.codex_search("luma")
+    assert started == ["codex"]
+    with pytest.raises(RuntimeError, match="claude exited"):  # only Codex is paused
+        web_facts.claude_search("luma")
+    now[0] += 3601
+    with pytest.raises(RuntimeError, match="exited 1"):
+        web_facts.codex_search("luma")
+    assert started == ["codex", "claude", "codex"]
+
+
+def test_a_search_that_keeps_failing_sends_one_notice(run, monkeypatch):
+    notices = []
+    monkeypatch.setattr(
+        web_facts.web_gate, "_notify", lambda *args: notices.append(args)
+    )
+
+    def broken(query):
+        raise RuntimeError("quota")
+
+    for _ in range(4):
+        _, record = run(codex=broken)
+        assert record["degraded"] == ["codex"]
+    assert [title for title, _ in notices] == ["Codex's search keeps failing"]
+    assert "quota" in notices[0][1]
+
+    _, record = run(codex=lambda query: [])
+    assert record["degraded"] == []
+    run(codex=broken)
+    assert len(notices) == 1  # one good run starts the count again
+
+
+def test_a_searxng_fallback_is_logged_as_degraded(run):
+    _, record = run(
+        google_search=lambda query: ([], "unreachable"),
+        search=lambda query: (HITS["yours"][query], None),
+    )
+    assert record["degraded"] == ["yours"]
+    assert record["providers"]["yours"]["status"] == "ok"
+
+
+def test_copies_of_one_arxiv_paper_count_once():
+    copies = [
+        "https://arxiv.org/abs/2210.03629",
+        "https://arxiv.org/pdf/2210.03629v3.pdf",
+        "https://export.arxiv.org/abs/2210.03629?context=cs",
+        "https://www.alphaxiv.org/overview/2210.03629",
+        "https://huggingface.co/papers/2210.03629",
+        "https://ar5iv.labs.arxiv.org/html/2210.03629",
+    ]
+    assert {web_facts._page_key(url) for url in copies} == {"arxiv:2210.03629"}
+    assert web_facts._page_key("https://arxiv.org/abs/hep-th/9901001v2") == (
+        "arxiv:hep-th/9901001"
+    )
+    for other in (
+        "https://arxiv.org/list/cs.CL/recent",
+        "https://notarxiv.org/abs/2210.03629",
+    ):
+        assert not web_facts._page_key(other).startswith("arxiv:")
+
+
+@pytest.fixture
+def pages(monkeypatch):
+    """Runs read_page over fake fetches; returns (web pages, PDF texts, addresses fetched)."""
+    fetched = []
+    web, pdfs = {}, {}
+
+    def through_gate(tool_name, tool_input, fetch):
+        try:
+            return fetch(), None
+        except Exception as error:  # noqa: BLE001  as the real one does
+            return None, f"fetch failed: {error}"
+
+    def crawl(url, mode):
+        fetched.append(url)
+        return web[url]
+
+    def pdf_text(url):
+        fetched.append(url)
+        if url not in pdfs:
+            raise RuntimeError(web_facts.NOT_A_PDF)
+        return pdfs[url]
+
+    monkeypatch.setattr(web_facts, "_through_gate", through_gate)
+    monkeypatch.setattr(web_facts, "_crawl", crawl)
+    monkeypatch.setattr(web_facts, "_pdf_text", pdf_text)
+    return web, pdfs, fetched
+
+
+def test_a_pdf_is_downloaded_and_a_page_that_only_looks_like_one_is_crawled(pages):
+    web, pdfs, fetched = pages
+    pdfs["https://a.example/r.pdf"] = "report " * 50
+    web["https://a.example/pdf/viewer"] = "viewer " * 50
+    assert web_facts.read_page("https://a.example/r.pdf") == ("report " * 50, None)
+    assert web_facts.read_page("https://a.example/pdf/viewer")[0] == "viewer " * 50
+    assert fetched == [
+        "https://a.example/r.pdf",
+        "https://a.example/pdf/viewer",
+        "https://a.example/pdf/viewer",
+    ]
+
+
+def test_an_arxiv_pdf_is_read_from_its_web_page_then_the_pdf_then_the_abstract(pages):
+    web, pdfs, _ = pages
+    address = "https://arxiv.org/pdf/2210.03629v3"
+    web["https://arxiv.org/html/2210.03629"] = "paper " * 1000
+    assert web_facts.read_page(address)[0] == "paper " * 1000
+    web["https://arxiv.org/html/2210.03629"] = "licence " * 50
+    pdfs[address] = "from the pdf " * 50
+    assert web_facts.read_page(address)[0] == "from the pdf " * 50
+    pdfs.clear()
+    web["https://arxiv.org/abs/2210.03629"] = "abstract " * 50
+    assert web_facts.read_page(address)[0] == "abstract " * 50
+
+
+def test_a_pdf_on_this_network_is_refused_before_it_is_asked_for(monkeypatch):
+    monkeypatch.setattr(web_facts.shutil, "which", lambda name: name)
+    asked = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    with pytest.raises(RuntimeError, match="private address"):
+        web_facts._pdf_text(f"http://127.0.0.1:{server.server_port}/a.pdf")
+    server.server_close()
+    assert asked == []
