@@ -604,6 +604,34 @@ def test_the_connector_survives_a_target_without_a_profile(scout, tmp_path):
     assert json.loads(result.stdout) == {"detached": ["b"], "seen": ["page"]}
 
 
+@pytest.mark.parametrize(
+    ("connector", "exit_code", "line"),
+    [
+        ('echo "Error: targetInfo: no browserContextId" >&2; exit 1', 1, "FAIL"),
+        ("exec sleep 60", 1, "FAIL"),
+        ("""echo '{"id": 2, "result": {"isError": true}}'; exec sleep 60""", 1, "FAIL"),
+        ("""echo '{"id": 2, "result": {"content": []}}'; exec sleep 60""", 0, "ok"),
+    ],
+    ids=["crashes", "hangs", "refuses", "works"],
+)
+def test_doctor_fails_when_chrome_answers_but_no_connector_can_use_it(
+    scout, monkeypatch, tmp_path, capsys, connector, exit_code, line
+):
+    program = tmp_path / "neko-mcp"
+    program.write_text(f"#!/bin/sh\n{connector}\n")
+    program.chmod(0o755)
+    monkeypatch.setattr(scout, "NEKO_MCP", [str(program)])
+    monkeypatch.setattr(scout, "CONNECTOR_TIMEOUT_SECONDS", 1)
+    monkeypatch.setattr(scout, "answers", lambda url: True)
+    neko = [step for step in scout.steps(None) if step.name == "Neko connection"]
+    monkeypatch.setattr(scout, "steps", lambda choice: neko)
+    assert run_scout(scout, monkeypatch, "doctor") == exit_code
+    output = capsys.readouterr().out
+    assert re.search(rf"^  {line} +Neko connection: ", output, re.MULTILINE), output
+    if "browserContextId" in connector:
+        assert "no browserContextId" in output
+
+
 def test_uninstall_covers_what_setup_adds(scout):
     readme = (scout.ROOT / "README.md").read_text()
     uninstall = readme.split("## Uninstall")[1]

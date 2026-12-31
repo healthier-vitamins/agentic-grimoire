@@ -23,8 +23,11 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import tomllib
 import urllib.parse
@@ -98,6 +101,27 @@ NEKO_MCP = [
     "http://127.0.0.1:9222",
     "--snapshot-mode",
     "none",
+]
+CONNECTOR_TIMEOUT_SECONDS = 60  # the first start downloads patchright-mcp
+# What an app sends a neko-browser server to list the tabs, which opens and changes none.
+LIST_TABS = [
+    {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "scout-doctor", "version": "0"},
+        },
+    },
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "browser_tabs", "arguments": {"action": "list"}},
+    },
 ]
 MCP_SERVERS = {
     # name: (Claude `mcp add` arguments, Codex `mcp add` arguments)
@@ -809,6 +833,69 @@ def someone_elses(path):
     return path.exists() and "scout" not in path.read_text(errors="replace")
 
 
+def check_connector():
+    """Whether the server behind neko-browser can really drive Neko, by listing its tabs.
+
+    Chrome can answer on its port while every new connection crashes, so check_stack misses it.
+    With Chrome down, check_stack already fails, so this adds no second failure.
+    """
+    if not answers(URLS["cdp"]):
+        return True, "not tried, since Neko's Chrome does not answer"
+    if not Path(NEKO_MCP[0]).exists():
+        return False, f"{NEKO_MCP[0]} is missing; run `scout setup`"
+    reply, errors = ask_connector()
+    if reply is None:
+        # Node prints one error over many lines, and a stack trace after it.
+        reason = re.search(r"\w*Error: .*?(?=\n\s+at |\Z)", errors, re.DOTALL)
+        said = " ".join((reason[0] if reason else errors).split())[:300]
+        return False, f"the connector gave no answer: {said or 'it printed no error'}"
+    result = reply.get("result", {})
+    if "error" in reply or result.get("isError"):
+        return False, f"the connector could not list tabs: {json.dumps(reply)[:300]}"
+    return True, "a new connection can list Neko's tabs"
+
+
+def ask_connector():
+    """Start a neko-browser server and send LIST_TABS: (the tab list's reply or None, its errors)."""
+    with tempfile.TemporaryFile("w+") as errors:
+        connector = subprocess.Popen(
+            NEKO_MCP,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=errors,
+            text=True,
+            start_new_session=True,  # so stopping it also stops the node that npx starts
+        )
+        stop = threading.Timer(
+            CONNECTOR_TIMEOUT_SECONDS, stop_group, args=[connector.pid]
+        )
+        stop.start()
+        reply = None
+        try:
+            connector.stdin.write("".join(json.dumps(m) + "\n" for m in LIST_TABS))
+            connector.stdin.flush()
+            for line in connector.stdout:
+                message = json.loads(line)
+                if message.get("id") == LIST_TABS[-1]["id"]:
+                    reply = message
+                    break
+        except (BrokenPipeError, ValueError):
+            pass  # it crashed, or printed something else: `errors` says why
+        finally:
+            stop.cancel()
+            stop_group(connector.pid)
+            connector.communicate()
+        errors.seek(0)
+        return reply, errors.read()
+
+
+def stop_group(leader):
+    try:
+        os.killpg(leader, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass  # it has already ended (macOS says PermissionError)
+
+
 def check_commands():
     foreign = [name for name in COMMANDS if someone_elses(COMMANDS_DIR / name)]
     if foreign:
@@ -991,6 +1078,16 @@ def steps(choice):
             check_commands,
             apply_commands,
             "add scout, web-facts, condense-url and the log tools",
+        ),
+        Step(
+            "Neko connection",
+            check_connector,
+            hints={
+                "any": "if Neko answers above, restart its container when nobody is using it, "
+                "since that closes the pages open there; if it still fails, the connector "
+                "itself (bin/neko-mcp) needs a fix"
+            },
+            done_on_fresh_machine=True,
         ),
         Step(
             "Web rule in Claude",
