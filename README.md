@@ -53,9 +53,15 @@ npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex
 
 _To pick skills one by one, drop the `-s` list. The picker groups them under Grimoire and Personal; space on a group heading toggles the whole group._
 
-### Optional: guidelines
+### Guidelines
 
-If you also want my guidelines, paste the prompt for your agent. Run it again to update.
+The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from the next session.
+
+Updates arrive with the plugin. In Claude Code, run `/plugin`, open **Marketplaces**, select `agentic-grimoire` and turn on auto-update. Do this once per computer.
+
+To go without them, set `GRIMOIRE_GUIDELINES` to `off` under `env` in `~/.claude/settings.json`, then run the matching Remove prompt below.
+
+With loose skills, or Codex on its own, paste the prompt for your agent instead. Run it again to update.
 
 They cover validation, commits, model routing, the usage budget, Keystone, and six working principles, ending with **Close the Loop**: fetch reachable facts and follow every lead in the same turn, instead of handing the user errands. They also keep you posted: results reach the main chat, and a chat's title shows a long job while it runs.
 
@@ -118,24 +124,6 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 >The CLAUDE.md and AGENTS.md guidelines delegate work to subagents. There **will** be an increased in tokens consumption rate. Worth it for cleaner context on big tasks, skip it if you want a lean setup.
 
 **Editing the guidelines.** `guidelines/codex.md` mirrors `guidelines/claude.md`. Turn on the pre-commit hook once per clone with `git config core.hooksPath .githooks`. When you commit a change to `claude.md` without `codex.md`, the hook asks Codex to port it and stops the commit so you can review `git diff guidelines/codex.md`. For a Claude-only change, commit with `SKIP_CODEX_PORT=1`. Test the hook with `.githooks/pre-commit.test.sh`.
-
-### Optional: cloud sessions
-
-Claude Code on the web, and every thread in a Claude project, starts on a fresh cloud machine without the skills and guidelines from your computer. A setup script installs them there.
-
-In a Claude project, open **Project settings > Environment**, then the gear beside the selected environment. Paste this under **Setup script** and save:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/healthier-vitamins/agentic-grimoire/main/cloud-setup.sh | bash -s -- personal || true
-```
-
-It installs the guidelines and the grimoire plugin. Drop `-- personal` to leave out the personal skills. Projects that share an environment need it once; repeat it in each other environment. If the environment already has a setup script, add the line at the end.
-
-New sessions pick it up; ones already running do not. Claude reuses the result for about two days, then runs the script again, so changes here arrive within that time. To check it worked, ask a new session which skills it has: `grimoire:keystone` should be listed.
-
-The environment needs to reach `github.com` and `raw.githubusercontent.com`. The script also writes the Codex guidelines and agents, and installs the plugin for Codex where the `codex` command exists.
-
-To remove it, delete the line from the setup script.
 
 ### Optional: run Codex from Claude Code
 
