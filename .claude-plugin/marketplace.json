@@ -74,11 +74,6 @@
       "source": "./plugins/tether"
     },
     {
-      "name": "huashu-design",
-      "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace.",
-      "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" }
-    },
-    {
       "name": "threejs",
       "description": "threejs-fundamentals from CloudAI-X/threejs-skills, packaged here so it installs and updates from a marketplace.",
       "source": { "source": "git-subdir", "url": "CloudAI-X/threejs-skills", "path": "skills/threejs-fundamentals" },
