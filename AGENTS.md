@@ -23,6 +23,13 @@ Do not finish with known safe-to-fix issues in the changed scope.
 Codex adds no default co-author trailer, so it attaches nothing — that is expected and correct.
 Do not fabricate a `Co-Authored-By`, session-id, or URL trailer on commit messages.
 
+## Changing What This Repo Ships
+
+Skills, guidelines and agents here run on other people's projects. Change one with both the
+`skillsmith` and `writing-for-agents` skills, and keep every line **generic**: it must pass
+skillsmith's held-out test, whatever project prompted the change. Take examples from everyday
+domains, such as orders or a checkout page.
+
 ## Model Selection
 
 Keep orchestration, planning, and review on the top model at all times — never

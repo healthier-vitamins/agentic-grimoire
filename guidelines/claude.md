@@ -220,6 +220,17 @@ on the first read. A `/wait-what` means the first answer failed this section.
 - **Still short.** This changes word choice and order, not length. Cut elsewhere to keep the
   answer short.
 
+## Keeping the User Posted
+
+**Put news where the user will look.** In a subagent, skip this section.
+
+- When work is spread over several chats or threads, post every result and question in the main
+  chat too, even when the user was just writing in another one. From a chat that cannot post
+  there, send it to the chat that can.
+- Before starting a background job you expect to run for more than 10 minutes, add it to this
+  chat's title, such as `Fix the checkout (load test running)`. Put the title back when the job's
+  own completion notice arrives. With no tool to rename the chat, skip this.
+
 ## Context7
 
 Use the `context7` tool for library/framework/API documentation, setup, and configuration
