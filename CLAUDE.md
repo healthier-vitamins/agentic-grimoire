@@ -20,10 +20,19 @@ Do not finish with known safe-to-fix issues in the changed scope.
 
 ## Changing What This Repo Ships
 
-Skills, guidelines and agents here run on other people's projects. Change one with both the
-`skillsmith` and `writing-for-agents` skills, and keep every line **generic**: it must pass
-skillsmith's held-out test, whatever project prompted the change. Take examples from everyday
-domains, such as orders or a checkout page.
+Skills, guidelines and agents here run on other people's projects. Make every change to one,
+however small, with both the `skillsmith` and `writing-for-agents` skills. Read them from
+source at the start of each change, because an installed copy can be out of date:
+
+- `skillsmith`: run `git fetch origin main`, then read `skills/skillsmith/SKILL.md` and the
+  `references/` it points to with `git show origin/main:<path>`.
+- `writing-for-agents`: fetch `SKILL.md`, and `SKILL-MECHANICS.md` when the change is to a skill, from
+  `https://raw.githubusercontent.com/mattpocock/skills/main/skills/productivity/writing-for-agents/`.
+
+If a source cannot be reached, use the installed copy and say so in your reply.
+
+Keep every line **generic**: it must pass skillsmith's held-out test, whatever project prompted
+the change. Take examples from everyday domains, such as orders or a checkout page.
 
 ## Model Selection
 

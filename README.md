@@ -53,9 +53,15 @@ npx skills add healthier-vitamins/agentic-grimoire --global -a claude-code codex
 
 _To pick skills one by one, drop the `-s` list. The picker groups them under Grimoire and Personal; space on a group heading toggles the whole group._
 
-### Optional: guidelines
+### Guidelines
 
-If you also want my guidelines, paste the prompt for your agent. Run it again to update.
+The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from the next session.
+
+Updates arrive with the plugin. In Claude Code, run `/plugin`, open **Marketplaces**, select `agentic-grimoire` and turn on auto-update. Do this once per computer.
+
+To go without them, set `GRIMOIRE_GUIDELINES` to `off` under `env` in `~/.claude/settings.json`, then run the matching Remove prompt below.
+
+With loose skills, or Codex on its own, paste the prompt for your agent instead. Run it again to update.
 
 They cover validation, commits, model routing, the usage budget, Keystone, and six working principles, ending with **Close the Loop**: fetch reachable facts and follow every lead in the same turn, instead of handing the user errands. They also keep you posted: results reach the main chat, and a chat's title shows a long job while it runs.
 
