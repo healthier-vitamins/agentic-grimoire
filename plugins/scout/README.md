@@ -50,6 +50,9 @@ call `python3` directly. Without 3.11, a hook lets the call through ungated, and
 - Claude's and Codex's own search results are cached for a day in `~/.cache/web-cache/native/`,
   because each one costs your usage. The weekly review leaves cached runs out, since a reused
   result says nothing new about that search.
+- `web-facts` logs, under `degraded`, each search that failed and any run where SearXNG stood in
+  for Google, and sends one notification when that happens to the same search three runs in a row.
+  Claude's or Codex's search is paused for an hour when it hits its usage limit.
 - Every call is logged to `~/.claude/web-logs/web-YYYY-MM.jsonl` (Codex sessions:
   `~/.codex/web-logs/`). The logs stay on this machine. `web-facts`' own summary lines keep each
   query only as a short hash and each URL cut to scheme, host and path; the gate's per-call lines

@@ -192,6 +192,7 @@ is also the browser where Familiar opens your signed-in sites.
 You need Docker (Docker Engine on Linux; OrbStack or Docker Desktop on a Mac), Node.js 22+ and
 Python 3.11+. Ollama is optional: it runs the local model that answers `web-facts` questions and
 shrinks long pages. A computer that cannot run it uses Claude Haiku instead (see "Answer model").
+`pdftotext` (poppler) is optional too: without it `web-facts` skips most PDFs.
 
 ```sh
 # Claude Code
@@ -225,7 +226,7 @@ updates. Rerun `scout setup` after changing one: it recreates any container whos
 
 | File | What it sets |
 |---|---|
-| `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). `[answers] model`: see "Answer model" below. |
+| `~/.config/scout/config.toml` | `[compare] enabled`: run Claude's and Codex's own search next to yours (default on). `[neko] viewer_url`: where you watch Neko and sign in (default `http://localhost:8090`). `[answers] model`: see "Answer model" below. `[gate] own_sites`: sites you run yourself, which the gate never rests after an error (default none). |
 | `~/.config/scout/stack.env` | Container settings: `SCOUT_TZ` (the time zone Chrome reports), `SCOUT_NEKO_BASE` (the Neko Google Chrome image), `SCOUT_NEKO_IP` and `SCOUT_NEKO_BIND_IP` (where Neko's video goes; see "Watching from another device" below). |
 | `~/.config/scout/neko.env` | The Neko viewer's passwords, generated. Log in with any name and the admin password. |
 | `~/.config/scout/searxng/settings.yml` | SearXNG's engines, with a secret key generated for this machine. The SearXNG container takes ownership of this file when it starts, so edit it with `sudo` on Linux. |
