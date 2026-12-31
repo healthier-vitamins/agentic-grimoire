@@ -449,7 +449,11 @@ def _page_key(url):
     >>> _page_key("https://docs.Python.org/3/library/asyncio-task.html?highlight=gather")
     'https://docs.python.org/3/library/asyncio-task.html'
     """
-    parts = urllib.parse.urlsplit(web_gate._normalize_url(url))
+    normalised = web_gate._normalize_url(url)
+    parts = urllib.parse.urlsplit(normalised)
+    paper = ARXIV_PAPER.match(normalised.partition("?")[0])
+    if paper:
+        return f"arxiv:{paper['number'].lower()}"
     params = [
         (k, v)
         for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
@@ -466,6 +470,8 @@ def coverage(discovery):
     {'pages': 2, 'only_here': 1, 'missed': 1}
     """
     counts = {}
+    >>> _page_key("https://arxiv.org/pdf/2210.03629v3"), _page_key("https://huggingface.co/papers/2210.03629")
+    ('arxiv:2210.03629', 'arxiv:2210.03629')
     for provider in discovery["providers"]:
         mine = [r for r in discovery["results"] if provider in r["found_by"]]
         counts[provider] = {
