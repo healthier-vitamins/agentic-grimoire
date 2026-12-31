@@ -48,10 +48,11 @@ This chat is the **orchestrator** from the first message until the user ends tha
 - **Yardstick**: the test that says how good a version is, with its pass mark.
 - **Baseline**: the best version so far and its score.
 - **Candidate**: one proposed solution. It ends *kept*, *dropped* or on *hold*.
-- **Spread**: how much a score moves when the same version is run again.
-- **Part**: the piece of the product a candidate works on, such as `ranking`.
+- **Spread**: how much a score moves when the same version is run again, on another occasion as well as straight after.
+- **Part**: the piece of the product a candidate works on, such as `checkout`.
+- **Ceiling**: the score the whole would reach if one part were perfect. Get it from saved results: put the right answer in place of that part's output, or take its time or cost out.
 - **Whole**: the product the user would get now, with everything kept so far, scored as one.
-- **Fresh cases**: test cases no candidate has been tuned on. Once a fix is built against a case, that case is spent.
+- **Fresh cases**: test cases no candidate has been tuned on. Once a fix is built against a case, that case is spent, and becomes a **practice** case.
 - **Codex grading**: Codex judges beside Claude in step 12, `off` until the user asks, in any words: then follow [Codex grading](references/worker-brief.md#codex-grading).
 - **Home search**: the `web_search` tool of the user's **tether** connector, which runs Google, Claude's search and Codex's search on their home computer in one call.
 
@@ -91,7 +92,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
      ## Now
      - Goal: <the goal and its pass mark>
      - Marks: <a short name for each pass mark, such as speed, right first>
-     - Real size: <how big the real data is, such as 16,000 partners, or none>
+     - Real size: <how big the real data is, such as 40,000 orders, or none>
      - Ending: <end 2026-03-14 17:00, 30% of the 5-hour limit left, or none>
      - Round: <number>
      - Next: <the next action>
@@ -102,7 +103,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
      ```
 
      Under the plan, keep an `## Architecture` section: the current design in a few lines, then one line per [architecture change](#architecture-changes).
-   - `decisions.tsv`: the log, in the format of pstack's `skills/show-me-your-work/SKILL.md`. `python3 <scripts>/check_round.py rows` prints the exact form of each row named below, such as `bet` and `whole`: write them in that form. Correct a row by logging it again.
+   - `decisions.tsv`: the log, in the format of pstack's `skills/show-me-your-work/SKILL.md`. `python3 <scripts>/check_round.py rows` prints the exact form of each row named below, such as `bet` and `whole`: write them in that form. Correct a row by logging it again; a bet's limits stay.
    - `research/round<N>-<angle>.md`, one file per research worker
    - `reports/round<N>.md`, the progress report as sent
    - `runs/<timestamp>-<name>/`, one new folder per test
@@ -114,27 +115,28 @@ This chat is the **orchestrator** from the first message until the user ends tha
 
 Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`; where it differs, this file wins. While the whole misses the pass mark, run another round: steps 8 to 13, in order.
 
-8. **Check the last round.** Run `python3 <scripts>/check_round.py <run folder>` and do the work it says is missing until it prints `ok`. Run the search check, and check the [ending](#ending). Done when: the check printed `ok`, and `RUN.md` names the biggest gap between the baseline and the pass mark, with its likely cause.
+8. **Check the last round.** Run `python3 <scripts>/check_round.py <run folder>` and do the work it says is missing until it prints `ok`. Run the search check, and check the [ending](#ending). Then work out the ceiling of every part that could close the gap, and aim the round at the highest. When none reaches the pass mark, what limits the result lies elsewhere: look there, and tell the user. Done when: the check printed `ok`, and `RUN.md` names the biggest gap between the baseline and the pass mark, its likely cause, and each part's ceiling.
 9. **Search the web until there is enough to build on.** Send research workers at the gap from different angles, all using home search. Turn what is still unknown into the next queries, and search again. There is **enough** when all of these hold:
    - the cause of the gap is explained by a source or by our own measurement
    - at least two solutions not tried before are each backed by a source a worker opened
    - the last pass turned up nothing that changes the choice
 
    Done when: all three hold, `python3 <scripts>/check_sources.py <files>` passes, and you have opened the source behind the leading solution yourself.
-10. **Write the bet**, before the prototype runs. Its `drop if:` compares with the baseline on the same cases, never with the final goal. Its `cheap check:` is the cheapest test that could sink it, such as saved data or 20 live cases: run it before the full build. Find its `closest dropped:` candidate by how it works, whatever its name; one that works the same way needs new evidence.
+10. **Write the bet**, before the prototype runs. Its `drop if:` lists limits a test can measure, each `<measure> above` or `below` a number or the baseline on the same cases, never the final goal. They stand once logged: a limit that proves wrong needs a new candidate name and a new test. Its `cheap check:` is the cheapest test that could sink it, such as saved data or 20 live cases: run it before the full build. Find its `closest dropped:` candidate by how it works, whatever its name; one that works the same way needs new evidence.
 11. **Prototype several.** Build a working version of two or more competing candidates, in separate folders or worktrees. While three or more wait for a score, score them before building another. Run the full checks once, on the merged version, not once per builder. Done when: each one runs on real input.
 12. **Evaluate.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first.
     - **Judge one candidate by its average paired difference** from the baseline, case by case. A noisy headline such as p95 is for the whole. When timing, run the versions in turns in one run, log the machine's load at the start and end, and keep other heavy work off the machine, other chats' included.
-    - **Ask each practice question once** when one pass gives the same verdict as several. When practice passes and fresh cases fail, the spent fresh set becomes the practice set. Save fresh cases until the whole's likely range passes the mark.
+    - **Ask each practice question once** when one pass gives the same verdict as several. Save fresh cases until the whole's likely range passes the mark.
     - Where judgement is needed, a Claude worker that built none of the candidates grades them without knowing which is which. Codex grades too when [Codex grading](references/worker-brief.md#codex-grading) covers this round.
     - When a test is blocked, run a smaller one now, and log `blocked` with the work that goes on.
 
     Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or asked as a [question](#questions).
 13. **Keep, hold or drop, then score the whole.**
+    - **Hold every limit against its result.** Give each `drop if:` measure its value in the kept row, in the limit's own unit. A crossed limit means hold or drop, however good the rest is. `tested at size` is the size the cited test really ran at; short of the real size means hold.
     - **Keep every real improvement**, however small and however far the pass mark is: its average paired difference beats the baseline by more than the spread, and nothing else gets worse than the baseline. Leave out any case that appears in its own code or data. It becomes the baseline at once.
     - **Hold** one whose gain is within the spread, or that broke a drop rule the baseline breaks too.
     - **Drop** the rest, with the reason.
-    - **Whole**: after the last verdict, score the product as it now stands. `gain` means it moved up by more than its spread. When nothing in it changed, repeat the earlier score and say so, with no new test.
+    - **Whole**: after the last verdict, score the product as it now stands. `gain` means one pass mark moved up by more than its spread and none fell by more than its spread. Say whether the cases were fresh or practice: only fresh ones prove it. When nothing in it changed, repeat the earlier score and say so, with no new test.
 
     The pass mark decides only when the run is finished, on fresh cases. Tell the user when the whole is already better than what they use today; releasing it is their decision. Done when: every candidate has a verdict, the user has the [progress report](#progress-report), and `RUN.md` is current.
 
@@ -164,7 +166,7 @@ Find the tool by searching for `tether`, then run one short query on a common to
 ## Progress report
 
 Sent in full after every round, with its links, and whenever asked. Build it from `decisions.tsv` and `research/`, in plain words, two minutes to read:
-- **Where it stands**: the round number, how many cases, and every pass mark by its name in the Marks line, with the whole's score now and the score of what exists today, failed or worse ones first
+- **Where it stands**: the round number, how many cases, and every pass mark by its name in the Marks line, with the whole's score now, on fresh or practice cases, and the score of what exists today, failed or worse ones first
 - **What the web gave us**: the main sites found, as links, with what was accepted, what was rejected and why
 - **What we tried**: each candidate kept, held or dropped, with its score and the reason
 - **What went wrong**, your own mistakes included

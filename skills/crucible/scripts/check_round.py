@@ -31,16 +31,30 @@ import run_link
 MIN_CANDIDATES = 2
 MAX_EMPTY_ROUNDS = 3  # rounds in a row on one part with nothing kept, before the user is asked
 VERDICTS = ("kept", "dropped", "hold")
-AT_SIZE = re.compile(r"at size [^\d|;]*(\d[\d.,]*)", re.I)
+NUMBER = r"-?\d+(?:,\d{3})*(?:\.\d+)?"
+
+
+def amount(name):
+    """Return the pattern of a number and its unit, such as "500 MB", "90%" or "9 of 10"."""
+    return rf"(?P<{name}>{NUMBER})(?![\d.])(?P<{name}_unit>[^,;]*)"
+
+
+LIMIT = re.compile(rf"(?P<measure>.+?) (?P<side>above|below) (?:(?:the )?(?P<baseline>baseline)|{amount('bound')})", re.I)
+MEASURED = re.compile(rf"(?P<measure>.+?):? {amount('value')}(?:, baseline {amount('baseline')})?", re.I)
+MOVED = re.compile(rf"moved \+?({NUMBER})[^,;]*, spread ({NUMBER})", re.I)
+AT_SIZE = re.compile(r"tested at size [^\d|;]*(\d[\d.,]*)", re.I)
 
 # The cells after the time: phase | decision | why | evidence | result.
 ROW_FORMS = {
-    "bet": "bet <part>/<name>: <change> | <why>; closest dropped: <name and the new evidence, or none> | <source>"
-           " | cheap check: <test>; drop if: <result against the baseline on the same cases>",
-    "kept": "kept <name>: <change> | <why> | runs/<folder> | <score and the baseline's>, at size <the real size>",
+    "bet": "bet <part>/<name>: <change> | <why>; closest dropped: <name and the new evidence, or none>; "
+           "ceiling: <the whole's score if this part were perfect> | <source>"
+           " | cheap check: <test>; drop if: <measure> above <number>, or <measure> below baseline",
+    "kept": "kept <name>: <change> | <why> | runs/<folder> | <measure> <value>, baseline <value>; "
+            "<one such pair for each drop if measure>; tested at size <the size this test ran at>",
     "dropped": "dropped <name>: <change> | <why> | runs/<folder> | <score and the baseline's>",
     "hold": "hold <name>: <change> | <why>; settled by: <test> | runs/<folder> | <score and the baseline's>",
-    "whole": "whole <version>: <gain or no gain> | <why> | runs/<folder> | <score of the whole product>",
+    "whole": "whole <version>: <gain or no gain> | <why> | runs/<folder> | <score of the whole product>, "
+             "moved <change since the last whole, or in round 0 since what exists today; better is positive>, spread <spread>, on <fresh or practice> cases",
     "premise": "premise <name>: <the assumption the candidates share> | <why> | runs/<folder> | <what the direct test measured>",
     "continue": "continue <part>: <the user's yes> | <why> | <question number> | <what goes on>",
     "blocked": "blocked <name>: <what it waits for> | <why> | <evidence> | meanwhile: <the work that goes on>",
@@ -53,7 +67,7 @@ WORDS_NEEDED = {
 }
 NOTE_LINES = {
     "Goal": "<the goal and its pass mark>",
-    "Real size": "<how big the real data is, such as 16,000 partners, or none>",
+    "Real size": "<how big the real data is, such as 40,000 orders, or none>",
     "Ending": "<end YYYY-MM-DD HH:MM, or none>",
     "Round": "<number>",
     "Next": "<the next action>",
@@ -206,7 +220,82 @@ def names_a_file_of_the_run(evidence, run_folder):
     return False
 
 
-def row_problems(records, round_number, real_size, run_folder):
+def as_number(text):
+    return float(text.replace(",", ""))
+
+
+def limits_in(bet):
+    """Return the limits of a bet's drop rule, and the pieces that cannot be read as one.
+
+    >>> limits, unreadable = limits_in({"result": "cheap check: 20 cases; drop if: cost above 1,500 USD, or finished tasks below the baseline"})
+    >>> [(limit["measure"], limit["side"], limit["bound"], limit["bound_unit"], limit["baseline"]) for limit in limits]
+    [('cost', 'above', '1,500', ' USD', None), ('finished tasks', 'below', None, None, 'baseline')]
+    >>> limits_in({"result": "drop if: it feels slow"})
+    ([], ['it feels slow'])
+    """
+    limits, unreadable = [], []
+    rule = "".join(re.split(r"drop if:", bet["result"], maxsplit=1, flags=re.I)[1:])
+    for piece in re.split(r",? or |,? and |;|, ", rule):
+        limit = LIMIT.fullmatch(piece.strip())
+        if limit:
+            limits.append(limit)
+        elif piece.strip():
+            unreadable.append(piece.strip())
+    return limits, unreadable
+
+
+def crossing(limit, kept):
+    """Return what is wrong with a kept row under one limit, None when the result stays within it."""
+    wanted = limit["measure"].lower()
+    pieces = [MEASURED.fullmatch(piece.strip()) for piece in re.split(r";|, (?!baseline )", kept["result"])]
+    measured = next((piece for piece in pieces if piece and piece["measure"].lower() == wanted), None)
+    if not measured or (limit["baseline"] and not measured["baseline"]):
+        return f"does not give '{limit['measure']} <value>, baseline <value>' for its limit '{limit[0]}'"
+    bound, unit = (measured["baseline"], measured["baseline_unit"]) if limit["baseline"] else (limit["bound"], limit["bound_unit"])
+    if measured["value_unit"].strip().lower() != unit.strip().lower():
+        return f"gives '{measured[0]}' for its limit '{limit[0]}': write both amounts in the same unit"
+    value, bound = as_number(measured["value"]), as_number(bound)
+    is_crossed = value > bound if limit["side"].lower() == "above" else value < bound
+    return f"crossed its own limit '{limit[0]}' with '{measured[0]}'" if is_crossed else None
+
+
+def limit_problems(kept, all_records):
+    """Hold a kept row against every limit logged for its name, so a loosened limit changes nothing.
+
+    >>> log = "t\\tround 1\\tbet cost/a: x\\tw\\te\\tdrop if: memory above 500 MB\\nt\\tround 1\\tkept a: x\\tw\\te\\tmemory 515 MB"
+    >>> bet, kept = read_log(log)
+    >>> limit_problems(kept, [bet, kept])
+    ["crossed its own limit 'memory above 500 MB' with 'memory 515 MB'"]
+    """
+    found = []
+    for bet in all_records:
+        if (bet["verb"], bet["name"]) != ("bet", kept["name"]) or bet["round"] > kept["round"]:
+            continue
+        for limit in limits_in(bet)[0]:
+            problem = crossing(limit, kept)
+            if problem and problem not in found:
+                found.append(problem)
+    return found
+
+
+def whole_claim_problem(whole):
+    """Compare the word gain with the numbers: one pass mark up by more than its spread, and none down by more.
+
+    >>> whole_claim_problem({"says": "gain", "result": "210 of 263, moved 0, spread 2, on practice cases"})
+    "says gain, and its numbers say no gain: write 'no gain'"
+    >>> whole_claim_problem({"says": "gain", "result": "right 9 of 10, moved 3, spread 1; cost 4 USD, moved -0.2, spread 0.5, on 20 fresh cases"})
+    """
+    result = whole["result"].replace("\u2212", "-").replace("\u00b1", "")
+    moves = [(as_number(change), as_number(spread)) for change, spread in MOVED.findall(result)]
+    if not moves or not re.search(r"on (\d+ )?(fresh|practice) cases", result, re.I):
+        return "lacks 'moved <change>, spread <spread>, on <fresh or practice> cases'"
+    has_gained = any(change > spread for change, spread in moves) and not any(change < -spread for change, spread in moves)
+    really = "gain" if has_gained else "no gain"
+    says = "no gain" if whole["says"].lower().startswith("no gain") else "gain"
+    return None if says == really else f"says {says}, and its numbers say {really}: write '{really}'"
+
+
+def row_problems(records, all_records, round_number, real_size, run_folder):
     found = []
     real_sizes = [] if real_size.lower().startswith("none") else numbers_in(real_size)
     names_with_a_bet = {record["name"] for record in records if record["verb"] == "bet"}
@@ -223,17 +312,30 @@ def row_problems(records, round_number, real_size, run_folder):
         missing = []
         if verb == "bet" and not record["part"]:
             missing.append("the part it works on, '<part>/<name>'")
+        if verb == "bet" and round_number > 0 and not re.search(r"ceiling:[^;|]*\d", record["cells"], re.I):
+            missing.append("'ceiling:' with a number after it")
+        if verb == "bet" and not any(limits_in(record)):
+            missing.append("a limit after 'drop if:' in its last cell")
+        if verb == "bet" and limits_in(record)[1]:
+            missing.append(f"a measure in '{limits_in(record)[1][0]}', as '<measure> above or below <number or baseline>'")
         for words in WORDS_NEEDED.get(verb, ()):
             if not re.search(re.escape(words) + r" *[^\s|;,.]", record["cells"], re.I):
                 missing.append(f"'{words}' with text after it")
         size = AT_SIZE.search(record["cells"])
         if verb == "kept" and real_sizes and not (size and numbers_in(size.group(1))[0] in real_sizes):
-            missing.append(f"'at size {real_size}'")
+            missing.append(f"'tested at size {real_size}' (when the test was smaller, log hold)")
         if verb in VERDICTS and not names_a_file_of_the_run(record["evidence"], run_folder):
             missing.append("a file or folder of the run folder in its evidence cell, not the log")
         if missing:
             found.append(f"line {record['line']}, {verb} '{record['name']}', lacks {' and '.join(missing)}: "
                          f"log it again as {row_to_write(verb, round_number, record['name'])}")
+        if verb == "kept":
+            for problem in limit_problems(record, all_records):
+                found.append(f"kept '{record['name']}' {problem}: give the missing value in {row_to_write('kept', round_number, record['name'])}, "
+                             "or log a crossed limit as hold when the baseline crosses it too, else as dropped")
+        if verb == "whole" and whole_claim_problem(record):
+            found.append(f"line {record['line']}, whole '{record['name']}', {whole_claim_problem(record)}. "
+                         f"Log it again as {row_to_write('whole', round_number, record['name'])}")
     return found
 
 
@@ -245,7 +347,7 @@ def whole_row(records, round_number):
             continue
         if record["verb"] in ("kept", "dropped"):
             newest = None
-        is_scored = re.match(r"(no )?gain\b", record["says"], re.I) and re.search(r"\d", record["result"])
+        is_scored = re.match(r"(no )?gain\b", record["says"], re.I) and re.search(r"\d", record["result"].split("moved")[0])
         if record["verb"] == "whole" and is_scored:
             newest = record
     return newest
@@ -435,12 +537,12 @@ def reviews_codex_owes(records, setting):
     return owed
 
 
-def one_round_problems(run_folder, records, rounds, round_number, notes):
+def one_round_problems(run_folder, records, all_records, rounds, round_number, notes):
     first_checked_round, marks = read_marks(notes)
     has_new_rows = first_checked_round is not None and round_number >= first_checked_round
     found = candidate_problems(records, round_number)
     if has_new_rows:
-        found += row_problems(records, round_number, note(notes, "Real size"), run_folder)
+        found += row_problems(records, all_records, round_number, note(notes, "Real size"), run_folder)
         found += whole_problems(records, rounds, round_number)
         found += stopped_part_problems(records, round_number)
     if round_number > 0:
@@ -468,7 +570,7 @@ def round_problems(run_folder):
     notes = read_notes(run_folder)
     found = []
     for round_number in rounds[-2:]:
-        found = one_round_problems(run_folder, records, rounds, round_number, notes)
+        found = one_round_problems(run_folder, records, all_records, rounds, round_number, notes)
         if found:
             break  # the oldest unfinished round comes first
     found += notes_problems(notes, rounds[-1], log_text)

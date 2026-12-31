@@ -15,12 +15,15 @@ SCRIPTS = Path(__file__).parent
 SOURCES = [f"- https://a.org/{number} | read | Google | accepted | why\n" for number in range(5)]
 
 
-def row(round_number, decision, why="w", evidence="runs/a", result="9 of 10, baseline 5, at size 16,000"):
+def row(round_number, decision, why="w", evidence="runs/a", result="right 9 of 10, baseline 5 of 10, tested at size 16,000"):
     return "\t".join(["t", f"round {round_number}", decision, why, evidence, result])
 
 
 def bet(round_number, name):
-    return row(round_number, f"bet {name}: x", "w; closest dropped: none", "a.org", "cheap check: 20 saved cases; drop if: below the baseline")
+    return row(round_number, f"bet {name}: x", "w; closest dropped: none; ceiling: 10 of 10", "a.org", "cheap check: 20 saved cases; drop if: right below the baseline")
+
+
+WHOLE_RESULT = {"gain": "9 of 10, moved 4, spread 1, on fresh cases", "no gain": "9 of 10, moved 0, spread 1, on practice cases"}
 
 
 def full_round(round_number, part="speed", gain="gain", verdict="kept"):
@@ -30,12 +33,12 @@ def full_round(round_number, part="speed", gain="gain", verdict="kept"):
         bet(round_number, f"{part}/b"),
         row(round_number, f"{verdict} a: x", "w; settled by: more cases"),
         row(round_number, "dropped b: x", result="4 of 10, baseline 5"),
-        row(round_number, f"whole v{round_number}: {gain}", result="9 of 10"),
+        row(round_number, f"whole v{round_number}: {gain}", result=WHOLE_RESULT[gain]),
     ]
 
 
 BET_A, BET_B, KEPT_A, DROPPED_B, WHOLE = LOG = full_round(1)
-NOTES = ("## Now\n- Goal: g\n- Marks: speed, right first\n- Real size: 16,000 partners\n- Ending: none\n- Round: 1\n- Next: n\n"
+NOTES = ("## Now\n- Goal: g\n- Marks: speed, right first\n- Real size: 16,000 orders\n- Ending: none\n- Round: 1\n- Next: n\n"
          "- Rules: r\n- Questions: Q2 title\n- Log rows: 5\n\n## Plan\n")
 REPORT = "[a](https://a.org) Speed: 3 s, today 5 s. Right first: 9 of 10, today 5."
 
@@ -86,7 +89,7 @@ def test_a_complete_round_passes(run_folder):
     ("RUN.md", "Q2 title", "title", "not numbered"),
     ("RUN.md", "Q2 title", "", "needs the line '- Questions: "),
     ("RUN.md", "Q2 title", "Q2 title (go ahead 2020-01-01 10:00)", "Q2 is past its go-ahead time"),
-    ("RUN.md", "- Real size: 16,000 partners\n", "", "needs the line '- Real size: "),
+    ("RUN.md", "- Real size: 16,000 orders\n", "", "needs the line '- Real size: "),
     ("RUN.md", "- Marks: speed, right first\n", "", "'- Marks (from round 2): <names>'"),
     ("RUN.md", "Log rows: 5", "Log rows: 4", "'- Log rows: 5'"),
     ("RUN.md", "- Log rows: 5\n", "", "'- Log rows: 5'"),
@@ -104,11 +107,11 @@ def test_each_missing_item_is_named(run_folder, path, old, new, expected):
     ([BET_A, KEPT_A, WHOLE], "need at least 2"),
     ([BET_A.replace("speed/", ""), *LOG[1:]], "line 2, bet 'a', lacks the part"),
     ([BET_A.replace("cheap check: 20 saved cases; ", ""), *LOG[1:]], "'cheap check:'"),
-    ([BET_A.replace("drop if: below the baseline", "drop if:"), *LOG[1:]], "'drop if:' with text after it"),
+    ([BET_A.replace("drop if: right below the baseline", "drop if:"), *LOG[1:]], "'drop if:' with text after it"),
     ([BET_A.replace("; closest dropped: none", ""), *LOG[1:]], "'closest dropped:'"),
-    ([BET_A, BET_B, KEPT_A.replace(", at size 16,000", ""), DROPPED_B, WHOLE], "'at size 16,000 partners'"),
-    ([BET_A, BET_B, KEPT_A.replace("size 16,000", "size 112"), DROPPED_B, WHOLE], "'at size 16,000 partners'"),
-    ([BET_A, BET_B, KEPT_A.replace("9 of 10, baseline 5", "better"), DROPPED_B, WHOLE], "candidate 'a' has no score"),
+    ([BET_A, BET_B, KEPT_A.replace(", tested at size 16,000", ""), DROPPED_B, WHOLE], "'tested at size 16,000 orders'"),
+    ([BET_A, BET_B, KEPT_A.replace("size 16,000", "size 112"), DROPPED_B, WHOLE], "'tested at size 16,000 orders'"),
+    ([BET_A, BET_B, KEPT_A.replace("right 9 of 10, baseline 5 of 10", "better"), DROPPED_B, WHOLE], "candidate 'a' has no score"),
     ([BET_A, BET_B, KEPT_A.replace("runs/a", "x" * 5000), DROPPED_B, WHOLE], "a file or folder of the run folder"),
     ([BET_A, BET_B, KEPT_A.replace("runs/a", "runs/gone"), DROPPED_B, WHOLE], "a file or folder of the run folder"),
     ([BET_A, BET_B, KEPT_A.replace("runs/a", "decisions.tsv"), DROPPED_B, WHOLE], "a file or folder of the run folder"),
@@ -121,6 +124,16 @@ def test_each_missing_item_is_named(run_folder, path, old, new, expected):
     ([*LOG[:4], WHOLE.replace("gain", "done")], "no score of the whole product"),
     ([*LOG, row(1, "blocked c: a login", result="waiting")], "'meanwhile:'"),
     ([BET_B, *LOG[2:]], "candidate 'a' has a verdict and no bet"),
+    ([BET_A.replace("; ceiling: 10 of 10", ""), *LOG[1:]], "'ceiling:' with a number"),
+    ([BET_A.replace("right below the baseline", "it feels slow"), *LOG[1:]], "a measure in 'it feels slow'"),
+    ([BET_A.replace("below the baseline", "below 9.5 of 10"), *LOG[1:]], "crossed its own limit 'right below 9.5 of 10'"),
+    ([BET_A.replace("below the baseline", "below 9.5 of 10"), BET_A, *LOG[1:]], "crossed its own limit 'right below 9.5 of 10'"),
+    ([BET_A.replace("the baseline", "the baseline, or cost above 5 USD"), *LOG[1:]], "does not give 'cost <value>"),
+    ([*LOG[:4], WHOLE.replace("moved 4", "moved 1")], "says gain, and its numbers say no gain"),
+    ([BET_A.replace("the baseline", "the baseline, cost above 5 USD"), *LOG[1:]], "does not give 'cost <value>"),
+    ([BET_A.replace("10 of 10\ta.org\t", "10 of 10; drop if: cost above 5\ta.org\t").replace("drop if: right below the baseline", ""), *LOG[1:]],
+     "a limit after 'drop if:' in its last cell"),
+    ([*LOG[:4], WHOLE.replace(", on fresh cases", "")], "lacks 'moved <change>"),
 ])
 def test_each_faulty_row_is_named_with_the_row_to_write(run_folder, rows, expected):
     write_log(run_folder, rows)
@@ -130,18 +143,47 @@ def test_each_faulty_row_is_named_with_the_row_to_write(run_folder, rows, expect
 
 @pytest.mark.parametrize("rows", [
     [BET_A, BET_B, KEPT_A.replace("kept", "hold"), DROPPED_B, WHOLE],
-    [*LOG[:4], WHOLE.replace("gain", "no gain, nothing in the product changed")],
+    [*LOG[:4], WHOLE.replace("gain", "no gain, nothing in the product changed").replace("moved 4", "moved 0")],
     [*LOG, row(1, "blocked c: a login", result="meanwhile: the offline tests")],
     [BET_A.replace("drop if:", "drops:"), *LOG[1:], BET_A],
     [*LOG, row(16, "plan for later: kept short")],
     [BET_A, BET_B, KEPT_A.replace("a: x", "a, x"), KEPT_A, DROPPED_B, WHOLE],
-    [BET_A, BET_B, KEPT_A.replace("at size 16,000", ""), DROPPED_B, WHOLE, KEPT_A],
+    [BET_A, BET_B, KEPT_A.replace("tested at size 16,000", ""), DROPPED_B, WHOLE, KEPT_A],
 ], ids=["hold", "unchanged product", "blocked", "a corrected bet", "a plan for a later round",
         "an unreadable row logged again", "a verdict corrected after the whole was scored"])
 def test_each_correct_row_passes(run_folder, rows):
     write_log(run_folder, rows)
     write(run_folder, "RUN.md", NOTES.replace("Log rows: 5", f"Log rows: {len(rows)}"))  # the round stays 1
     assert problems_of(run_folder) == ""
+
+
+@pytest.mark.parametrize("limit, result, expected", [
+    ("cost above 5, latency above 3", "cost 4; latency 9", "crossed its own limit 'latency above 3'"),
+    ("latency above 1.5s", "latency 1.2s", None),
+    ("latency above 1,500ms", "latency 1,600ms", "crossed"),
+    ("memory above 500 MB", "memory 1.2 GB", "same unit"),
+    ("errors above 5%", "errors 3 of 10", "same unit"),
+    ("latency above 3", "typical latency 2; latency 9", "crossed"),
+    ("cost above baseline", "cost 9, latency 5, baseline 10", "does not give"),
+    ("failed runs above baseline", "failed runs 1 of 200, baseline 14 of 200", None),
+    ("change below -2", "change -3", "crossed"),
+])
+def test_a_limit_is_compared_with_its_own_measure(limit, result, expected):
+    bet, kept = check_round.read_log("\n".join([row(1, "bet speed/a: x", result=f"drop if: {limit}"), row(1, "kept a: x", result=result)]))
+    found = "\n".join(check_round.limit_problems(kept, [bet, kept]))
+    assert expected in found if expected else found == ""
+
+
+def test_a_limit_loosened_in_a_later_round_still_counts():
+    log = [row(1, "bet speed/a: x", result="drop if: cost above 5"), row(2, "bet speed/a: x", result="drop if: cost above 50"),
+           row(2, "kept a: x", result="cost 9")]
+    records = check_round.read_log("\n".join(log))
+    assert "cost above 5'" in check_round.limit_problems(records[-1], records)[0]
+
+
+def test_one_mark_that_fell_makes_the_whole_no_gain():
+    result = "right 9 of 10, moved 3, spread 1; speed 4 s, moved \u22122, spread \u00b11, on fresh cases"
+    assert "write 'no gain'" in check_round.whole_claim_problem({"says": "gain", "result": result})
 
 
 def test_the_skill_gives_every_line_and_row_the_check_wants():
@@ -156,24 +198,24 @@ def test_the_skill_gives_every_line_and_row_the_check_wants():
 
 @pytest.mark.parametrize("real_size", ["none", "none (3 made-up cases)"])
 def test_a_run_without_real_data_needs_no_size(run_folder, real_size):
-    write_log(run_folder, [line.replace(", at size 16,000", "") for line in LOG], NOTES.replace("16,000 partners", real_size))
+    write_log(run_folder, [line.replace(", tested at size 16,000", "") for line in LOG], NOTES.replace("16,000 orders", real_size))
     assert problems_of(run_folder) == ""
 
 
 @pytest.mark.parametrize("real_size, size_in_row", [
-    ("about 16,000 partners", "about 16,000 partners"),
+    ("about 16,000 orders", "about 16,000 orders"),
     ("2 tables, 16,000 rows", "16,000 rows"),
 ])
 def test_the_real_size_may_be_written_as_in_the_notes(run_folder, real_size, size_in_row):
-    write_log(run_folder, [line.replace("size 16,000", f"size {size_in_row}") for line in LOG], NOTES.replace("16,000 partners", real_size))
+    write_log(run_folder, [line.replace("size 16,000", f"size {size_in_row}") for line in LOG], NOTES.replace("16,000 orders", real_size))
     assert problems_of(run_folder) == ""
 
 
 def test_a_settled_hold_is_no_new_candidate(run_folder):
     settled = [*full_round(1, verdict="hold"), row(2, "kept a: x"), bet(2, "ranking/c"), row(2, "dropped c: x")]
-    write_log(run_folder, [*settled, row(2, "whole v2: gain")])
+    write_log(run_folder, [*settled, row(2, "whole v2: gain", result=WHOLE_RESULT["gain"])])
     assert "1 candidates in round 2, need at least 2" in problems_of(run_folder)
-    write_log(run_folder, [*settled, bet(2, "ranking/d"), row(2, "dropped d: x"), row(2, "whole v2: gain")])
+    write_log(run_folder, [*settled, bet(2, "ranking/d"), row(2, "dropped d: x"), row(2, "whole v2: gain", result=WHOLE_RESULT["gain"])])
     assert problems_of(run_folder) == ""
 
 
@@ -192,7 +234,7 @@ def test_a_verdict_closes_the_bet_of_its_own_round_first(run_folder):
     round_1_without_b = [BET_A, BET_B, bet(1, "speed/c"), KEPT_A, row(1, "dropped c: x"), WHOLE]
     write_log(run_folder, [*round_1_without_b, *full_round(2)])
     assert "'b' has a bet in round 1 and no verdict" in problems_of(run_folder)
-    round_2 = [bet(2, "speed/d"), bet(2, "speed/e"), row(2, "kept d: x"), row(2, "dropped e: x"), row(2, "dropped b: x"), row(2, "whole v2: gain")]
+    round_2 = [bet(2, "speed/d"), bet(2, "speed/e"), row(2, "kept d: x"), row(2, "dropped e: x"), row(2, "dropped b: x"), row(2, "whole v2: gain", result=WHOLE_RESULT["gain"])]
     write_log(run_folder, [*round_1_without_b, *round_2])
     assert problems_of(run_folder) == ""
 
