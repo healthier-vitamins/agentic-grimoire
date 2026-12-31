@@ -321,6 +321,9 @@ CONFIG_FILES = {
         "# Where you watch Neko and sign in. Change it if you publish the viewer elsewhere\n"
         "# (for example over Tailscale: tailscale serve --bg --tcp 8090 tcp://127.0.0.1:8090).\n"
         'viewer_url = "http://localhost:8090"\n\n'
+        "[gate]\n"
+        "# Sites you run yourself: the web gate never rests these after a 403, 429 or challenge.\n"
+        '# own_sites = ["example.com"]\n\n'
         "[answers]\n"
         "# What answers web-facts and shrinks pages for condense-url. A model in Ollama, or haiku for\n"
         "# Claude Haiku. Without a line here: gemma4:12b if Ollama has it, else haiku.\n"
@@ -898,9 +901,6 @@ def steps(choice):
             },
         ),
         Step(
-            "Docker",
-            check_docker,
-        Step(
             "pdftotext",
             check_pdftotext,
             hints={
@@ -910,6 +910,9 @@ def steps(choice):
             },
             optional=True,
         ),
+        Step(
+            "Docker",
+            check_docker,
             None,
             "",
             {

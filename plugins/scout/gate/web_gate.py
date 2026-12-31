@@ -93,16 +93,17 @@ BLOCK_PAGE_MAX_CHARS = (
 # A block is told by the status a tool reports or by the wording of a challenge page. A
 # 429 or 403 inside content is as often a price or an id, and "hCaptcha" is any page that
 # names one.
-# shortcut: a short answer that quotes this wording, or ends on a line holding only 403
-# or 429, still counts; read the status from a response field once the hooks give one
-# for every tool.
+# shortcut: a short answer that quotes this wording still counts, since a shell command
+# reports no status of its own; read a response field once the hooks give one for every tool.
 #
 # Anti-bot defences, as opposed to a plain rate limit: a site that shows one to an
 # automated reader joins the Neko-only list, where the user can solve it.
 BOT_CHALLENGE = re.compile(
     r"verify(ing)? (that )?you are (a )?human|are you a (human|robot)|prove your humanity"
     r"|just a moment\.\.\.|attention required!|sorry, you have been blocked"
-    r"|request unsuccessful|blocked by anti-bot|unusual traffic from your computer"
+    # "Structural" is Crawl4AI's guess about an empty page, which it also says of any PDF.
+    r"|request unsuccessful|blocked by anti-bot(?! protection: structural)"
+    r"|unusual traffic from your computer"
     r"|press (&|and) hold to confirm|please (complete|solve) (the|this) "
     r"(security check|captcha)"
     # Markers from a challenge page's source.
@@ -111,13 +112,17 @@ BOT_CHALLENGE = re.compile(
 )
 BLOCK_SIGNAL = re.compile(
     BOT_CHALLENGE.pattern + r"|too many requests|access denied|403 forbidden"
-    r"|\b(HTTP(/[\d.]+)?|status([ _]?code)?|error)[\"':\s(]*(403|429)\b"
+    r"|\b(HTTP(/[\d.]+)?|error)[\"':\s(]*(403|429)\b"
+    r'|"status(_code)?": (403|429)\b'  # Crawl4AI's crawl
     r'|"code": (403|429), "codeText"'  # WebFetch's answer
-    r"|you are being rate limited"  # Cloudflare 1015: a rate limit, not a challenge
-    # The status alone on the last line, as `curl -w '%{http_code}'` prints it.
-    r"|(?<![^\n])[ \t]*(403|429)([ \t]+[\w.+-]+/[\w.+-]+(;[^\n]*)?)?\s*\Z",
+    r"|you are being rate limited",  # Cloudflare 1015: a rate limit, not a challenge
     re.IGNORECASE,
 )
+# The status alone on the last line, as `curl -w '%{http_code}'` prints it.
+PRINTED_STATUS = re.compile(
+    r"(?<![^\n])[ \t]*(403|429)([ \t]+[\w.+-]+/[\w.+-]+(;[^\n]*)?)?\s*\Z"
+)
+ASKS_FOR_STATUS = re.compile(r"%\{(http|response)_code\}")
 # Crawl4AI's 403 for one of its own switched-off features: no site was asked.
 CRAWL4AI_SWITCHED_OFF = re.compile(r"\bCRAWL4AI_[A-Z_]+_ENABLED=true\b")
 # Neko page text is shaped by the agent's own script, which may print words like
@@ -235,7 +240,8 @@ SHELL_TEXT = re.compile(
     re.DOTALL,
 )
 SUBSTITUTION = re.compile(r"\$\([^()]*\)|`[^`]*`")  # runs even inside double quotes
-URL_IN_COMMAND = re.compile(r"https?://[^\s'\"<>|;)]+")
+# An address stops at a shell variable, whose value is unknown: https://example.com$path
+URL_IN_COMMAND = re.compile(r"https?://[^\s'\"<>|;)$]+")
 LOCAL_SEARXNG_SEARCH = re.compile(r"(localhost|127\.0\.0\.1):8888/search\b")
 PRIVATE_HOST = re.compile(
     r"^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\."
@@ -264,6 +270,7 @@ class WebCall:
     malformed: bool = (
         False  # the address in `url` names no site, so nothing can pace it
     )
+    prints_status: bool = False
 
 
 @dataclass(frozen=True)
@@ -680,7 +687,11 @@ def describe_call(tool_name, tool_input):
             return WebCall("search", (), None, "SearXNG search via curl", None)
         # Decoding finds a target URL passed to a local proxy, e.g. Crawl4AI's ?url=.
         urls = URL_IN_COMMAND.findall(unquote(command))
-        return _read_call([url for url in urls if not _is_malformed(url)], None)
+        return _read_call(
+            [url for url in urls if not _is_malformed(url)],
+            None,
+            prints_status=bool(ASKS_FOR_STATUS.search(command)),
+        )
     return None
 
 
@@ -762,12 +773,20 @@ def ttl_days_for(url):
 # --- describing a call ------------------------------------------------------------
 
 
-def _read_call(urls, cache_key, watched=False):
+def _read_call(urls, cache_key, watched=False, prints_status=False):
     public_urls = [url for url in urls if url and not _is_private(url)]
     if not public_urls:
         return None
     sites = tuple(sorted({_site_of(url) for url in public_urls}))
-    return WebCall("read", sites, public_urls[0], public_urls[0], cache_key, watched)
+    return WebCall(
+        "read",
+        sites,
+        public_urls[0],
+        public_urls[0],
+        cache_key,
+        watched,
+        prints_status=prints_status,
+    )
 
 
 def _is_malformed(url):
@@ -1093,12 +1112,25 @@ def _busy_refusal(retry_at, max_wait):
 
 
 def _looks_blocked(call, result_text):
-    return (
-        call.kind == "read"
-        and len(result_text) <= BLOCK_PAGE_MAX_CHARS
-        and bool(BLOCK_SIGNAL.search(result_text))
-        and not CRAWL4AI_SWITCHED_OFF.search(result_text)
+    """Whether the one site this call reached refused it. With several sites, the text does
+    not say which one did, so none of them is rested; nor is a site of the owner's own."""
+    if call.kind != "read" or len(call.sites) != 1 or call.sites[0] in _own_sites():
+        return False
+    if len(result_text) > BLOCK_PAGE_MAX_CHARS:
+        return False
+    if CRAWL4AI_SWITCHED_OFF.search(result_text):
+        return False
+    return bool(
+        BLOCK_SIGNAL.search(result_text)
+        or (call.prints_status and PRINTED_STATUS.search(result_text))
     )
+
+
+def _own_sites():
+    """The user's own sites, from `[gate] own_sites` in config.toml."""
+    return {
+        _site_of(f"https://{site}") for site in _scout_setting("gate", "own_sites", [])
+    }
 
 
 def _trip_breaker(state, site):
