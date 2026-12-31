@@ -48,6 +48,9 @@ in a private window without your signed-in accounts. It refuses addresses in you
 network and on your tailnet. A setup made before `read_page` offers only search until you add it
 to `offers` in `devices.toml`: `offers = ["web_search", "read_page"]`.
 
+A search repeated within 10 minutes returns the same results without searching again, unless one of
+the searches failed or was not signed in.
+
 A menu asks which setup you want (arrows and Enter; `q` leaves). Every answer is also a flag:
 `--mode`, `--email`, `--hostname`, `--server`, `--pairing`. A `you:` line is a step only you can
 do. At the end setup prints the line that adds tether to Claude Code, except on the home computer

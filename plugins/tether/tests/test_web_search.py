@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 
+from tether import web_search
 from tether.web_search import DEFAULT_WEB_FACTS_PATH, load_web_facts, owners_search
 
 # scout's shape: it asks once per process whether a program is signed in
@@ -29,7 +30,8 @@ def discover(item, live=False):
 
 
 def log_union(*arguments):
-    pass
+    with Path(__file__).with_name("searches").open("a") as searches:
+        searches.write("searched\\n")
 """
 
 
@@ -47,6 +49,36 @@ def test_signing_in_counts_from_the_next_search_on(web_facts_path):
     web_facts_path.with_name("signed-in").touch()
 
     assert "https://w.org/Kopi" in asyncio.run(search("kopi", 3))
+
+
+def searches_run(web_facts_path):
+    return len(web_facts_path.with_name("searches").read_text().splitlines())
+
+
+def test_a_repeat_within_ten_minutes_reuses_the_search(web_facts_path, monkeypatch):
+    web_facts_path.with_name("signed-in").touch()
+    clock = 1000.0
+    monkeypatch.setattr(web_search.time, "monotonic", lambda: clock)
+    search = owners_search(web_facts_path)
+
+    first_answer = asyncio.run(search("kopi", 3))
+    clock += web_search.REPEAT_SECONDS - 1
+    assert asyncio.run(search("kopi", 3)) == first_answer
+    assert searches_run(web_facts_path) == 1
+
+    asyncio.run(search("teh", 3))
+    assert searches_run(web_facts_path) == 2
+
+    clock += 1
+    asyncio.run(search("kopi", 3))
+    assert searches_run(web_facts_path) == 3
+
+
+def test_a_search_that_partly_failed_is_not_reused(web_facts_path):
+    search = owners_search(web_facts_path)
+    asyncio.run(search("kopi", 3))
+    asyncio.run(search("kopi", 3))
+    assert searches_run(web_facts_path) == 2
 
 
 def test_a_page_cannot_fake_a_section_of_the_answer(web_facts_path):

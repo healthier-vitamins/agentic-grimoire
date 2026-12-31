@@ -6,14 +6,16 @@
 
 Scout's `web_facts.py` (the plugin behind the `web-facts` command) is loaded by path and its
 `discover` does the searching, so this tool returns what `web-facts --compare --live` finds, and
-scout's web gate paces the local search there.
-Each call also writes web-facts' "SearchUnion" line to the web log for the weekly review.
+scout's web gate paces the local search there. A query repeated within 10 minutes gets the same
+results again, without a new search.
+Each new search also writes web-facts' "SearchUnion" line to the web log for the weekly review.
 """
 
 import asyncio
 import importlib.machinery
 import importlib.util
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -27,21 +29,35 @@ DEFAULT_WEB_FACTS_PATH = Path.home() / ".local/share/scout/current/tools/web_fac
 SEARCH_TITLES = {"claude": "Claude (native WebSearch)", "codex": "Codex (native web search)"}
 LOCAL_TIER_TITLES = {"neko": "Google in Neko", "searxng": "SearXNG"}
 HITS_PER_SEARCH = 10  # the hub's max_results cap; the web-facts CLI keeps its own 5
+REPEAT_SECONDS = 10 * 60  # long enough for an app's retry, short enough for news and prices
 
 
 def owners_search(web_facts_path: Path = DEFAULT_WEB_FACTS_PATH):
     """Returns the search function nexus serves."""
     web_facts = load_web_facts(web_facts_path)
     web_facts.HITS_PER_QUERY = HITS_PER_SEARCH  # this private copy only, not the CLI
+    recent_searches: dict[str, tuple[float, dict]] = {}  # query -> (when it was searched, results)
 
     async def search(query: str, max_results: int) -> str:
+        now = time.monotonic()
+        for old_query, (searched_at, _) in list(recent_searches.items()):
+            if now - searched_at >= REPEAT_SECONDS:
+                del recent_searches[old_query]
+        if query in recent_searches:
+            return format_sections(recent_searches[query][1], query, max_results)
+
         item = {"id": f"tether:{query}", "queries": [query], "ask": None}
         discovery = await asyncio.to_thread(web_facts.discover, item, live=True)
         await asyncio.to_thread(web_facts.log_union, item, discovery, "tether")
-        if any(state["status"] == "unavailable" for state in discovery["providers"].values()):
+        statuses = {state["status"] for state in discovery["providers"].values()}
+        if "unavailable" in statuses:
             # scout asks once per process whether Claude and Codex are signed in, and nexus runs
             # for weeks: forget a "no", so that signing in counts from the next search on
             web_facts.native_unavailable.cache_clear()
+        # shortcut: where Claude or Codex is never signed in, no search is kept; keep those too
+        # once such a machine repeats searches often
+        if not statuses & {"failed", "unavailable"}:
+            recent_searches[query] = (time.monotonic(), discovery)
         return format_sections(discovery, query, max_results)
 
     return search
