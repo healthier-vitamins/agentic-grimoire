@@ -22,7 +22,7 @@ Research every open question. When none is open, still find 2 new references for
 - **Places**: [`sites.md`](sites.md) lists live demos and galleries, and which ones are open.
 - **Agents**: with more than one open question, send one research agent per 2 or 3 questions, 3 agents at most, each with this file's path. An agent that finds tether down reports it to you.
 - **Search terms** describe the job in general words. Names of the user's product, organisation, people and records stay on this machine.
-- **What to look for**: the product's own UI on its product pages, docs, changelog, design blog or live demo, and published graphics. Look outside the brief's industry too. Include one case study on why a redesign worked, and one source that argues against your leading idea.
+- **What to look for**: the product's own UI on its product pages, docs, changelog, design blog or live demo, and published graphics. Look outside the brief's industry too. Include one case study on why a redesign worked, and one source that argues against your leading idea. When a source has a live demo or a video, note how the screen reacts as someone types or taps.
 - **Sign-ins, paywalls, CAPTCHAs and cookie walls** end that source. Log it as rejected and use another.
 
 ## 3. Save what you keep
