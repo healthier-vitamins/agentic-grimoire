@@ -119,6 +119,24 @@ default_subagent_model from [agents] in ~/.codex/config.toml.
 
 **Editing the guidelines.** `guidelines/codex.md` mirrors `guidelines/claude.md`. Turn on the pre-commit hook once per clone with `git config core.hooksPath .githooks`. When you commit a change to `claude.md` without `codex.md`, the hook asks Codex to port it and stops the commit so you can review `git diff guidelines/codex.md`. For a Claude-only change, commit with `SKIP_CODEX_PORT=1`. Test the hook with `.githooks/pre-commit.test.sh`.
 
+### Optional: cloud sessions
+
+Claude Code on the web, and every thread in a Claude project, starts on a fresh cloud machine without the skills and guidelines from your computer. A setup script installs them there.
+
+In a Claude project, open **Project settings > Environment**, then the gear beside the selected environment. Paste this under **Setup script** and save:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/healthier-vitamins/agentic-grimoire/main/cloud-setup.sh | bash -s -- personal || true
+```
+
+It installs the guidelines and the grimoire plugin. Drop `-- personal` to leave out the personal skills. Projects that share an environment need it once; repeat it in each other environment. If the environment already has a setup script, add the line at the end.
+
+New sessions pick it up; ones already running do not. Claude reuses the result for about two days, then runs the script again, so changes here arrive within that time. To check it worked, ask a new session which skills it has: `grimoire:keystone` should be listed.
+
+The environment needs to reach `github.com` and `raw.githubusercontent.com`. The script also writes the Codex guidelines and agents, and installs the plugin for Codex where the `codex` command exists.
+
+To remove it, delete the line from the setup script.
+
 ### Optional: run Codex from Claude Code
 
 Claude Code's Bash sandbox blocks Codex's network. `codex exec` and `codex plugin` then fail with `Connection failed`, `Reconnecting... 5/5` and `workspace routing discovery failed`, and allowing hosts does not help. Exclude `codex` from the sandbox so Codex runs under its own sandbox instead.
