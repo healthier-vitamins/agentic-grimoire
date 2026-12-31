@@ -59,20 +59,26 @@ Page reading skips Neko-only sites (TripAdvisor, TikTok, Instagram): every such 
 the hits, read or not, comes back in "neko_only" for an agent to open in Neko.
 The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints');
 the script only makes sure that query's top hit gets read.
+A PDF is downloaded and turned into text with pdftotext (the poppler package); an arXiv PDF is
+read from the paper's web page first. A page that is one of several copies of an arXiv paper
+(arXiv, alphaXiv, Hugging Face, ar5iv) counts once, by its arXiv number.
+When Codex reports a usage limit, it is left alone for an hour. A search that failed, or fell
+back from Google to SearXNG, is listed as "degraded" in the web log, and one desktop notice goes
+out when the same search is degraded three runs in a row.
 Pages are not checked for date or for whether they are about the right place; the
 answer's url per fact lets Claude spot-check.
 """
 
 import functools
 import hashlib
+import http.client
+import ipaddress
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import http.client
-import ipaddress
 import tempfile
 import time
 import urllib.parse
@@ -103,12 +109,6 @@ HITS_PER_QUERY = 5
 PAGE_CHARS = 12_000  # two pages plus snippets stay inside the model's 16K context
 MIN_PAGE_CHARS = 200  # below this, Crawl4AI's "fit" cleanup likely ate the page
 BUSY_RETRY_SECONDS = 15
-GATE_CACHED = "Served from the web cache"
-GATE_BUSY = "The web gate is at its pace limit"
-GATE_NEKO_ONLY = "is on the Neko-only list"
-NEKO_ONLY = (
-    "neko-only"  # skip reason; these URLs are printed so an agent can open them in Neko
-)
 PDF_ADDRESS = re.compile(r"\.pdf$|/e?pdf(/|$)", re.IGNORECASE)  # tested on the path
 PDF_MAX_BYTES = 50 * 1024 * 1024
 PDF_TIMEOUT_SECONDS = 60
@@ -123,6 +123,12 @@ ARXIV_PAPER = re.compile(
 ARXIV_STUB_CHARS = (
     2_000  # a paper sent in as a PDF has a web page with only a licence line
 )
+GATE_CACHED = "Served from the web cache"
+GATE_BUSY = "The web gate is at its pace limit"
+GATE_NEKO_ONLY = "is on the Neko-only list"
+NEKO_ONLY = (
+    "neko-only"  # skip reason; these URLs are printed so an agent can open them in Neko
+)
 
 LOCAL = "yours"
 NATIVE = ("claude", "codex")
@@ -131,6 +137,11 @@ PROVIDERS = (
     *NATIVE,
 )  # merge order at equal rank: the local list first, as before
 LABELS = {"yours": "Yours", "claude": "Claude", "codex": "Codex"}
+SEARCH_NAMES = {
+    "yours": "Google in Neko",
+    "claude": "Claude's search",
+    "codex": "Codex's search",
+}
 TIER_LABELS = {"neko": "Google in Neko", "searxng": "SearXNG", "cache": "cache"}
 FLAGS = {"--no-native", "--no-compare", "--live"}
 NATIVE_CACHE = Path.home() / ".cache" / "web-cache" / "native"
@@ -142,6 +153,11 @@ NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
 )
 NATIVE_IN_FLIGHT = 4
+USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
+# shortcut: a fixed pause, so a limit that lasts days costs one failed call an hour; read the
+# reset time from the message if those calls matter.
+USAGE_LIMIT_PAUSE_SECONDS = 3600
+DEGRADED_RUNS_BEFORE_NOTICE = 3
 SUMMARY_CHARS = 3_000
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 PHONE_LIKE = re.compile(r"\+?\d[\d \-]{7,}\d")
@@ -153,11 +169,6 @@ COSMETIC_PARAM = re.compile(
 NATIVE_PROMPT = "Call web search exactly once with this exact query, then reply DONE: "
 
 READ_PROMPT = (
-USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
-# shortcut: a fixed pause, so a limit that lasts days costs one failed call an hour; read the
-# reset time from the message if those calls matter.
-USAGE_LIMIT_PAUSE_SECONDS = 3600
-DEGRADED_RUNS_BEFORE_NOTICE = 3
     "Open this exact page with your web tool, without searching: {url}\n"
     "Report what the page says that helps answer: {ask}\n"
     "Quote prices, dates, names and numbers exactly, and include complaints or warnings. "
@@ -191,6 +202,7 @@ def main():
         item = {"id": "compare:" + " | ".join(queries), "queries": queries, "ask": None}
         item = with_clean_text(item)
         discovery = discover(item, native_off, live)
+        count_degraded_runs(discovery["providers"])
         log_union(item, discovery, mode="compare")
         print(comparison_chart(discovery))
         return
@@ -385,6 +397,7 @@ def research_item(item, pages_per_item, native_off=None, live=False):
         "neko_only": neko_only,
         "extract": extract,
     }
+    count_degraded_runs(discovery["providers"])
     log_union(
         item, discovery, mode="items", pages_read=report["pages_read"], skipped=skipped
     )
@@ -453,6 +466,8 @@ def _page_key(url):
 
     >>> _page_key("https://docs.Python.org/3/library/asyncio-task.html?highlight=gather")
     'https://docs.python.org/3/library/asyncio-task.html'
+    >>> _page_key("https://arxiv.org/pdf/2210.03629v3"), _page_key("https://huggingface.co/papers/2210.03629")
+    ('arxiv:2210.03629', 'arxiv:2210.03629')
     """
     normalised = web_gate._normalize_url(url)
     parts = urllib.parse.urlsplit(normalised)
@@ -475,8 +490,6 @@ def coverage(discovery):
     {'pages': 2, 'only_here': 1, 'missed': 1}
     """
     counts = {}
-    >>> _page_key("https://arxiv.org/pdf/2210.03629v3"), _page_key("https://huggingface.co/papers/2210.03629")
-    ('arxiv:2210.03629', 'arxiv:2210.03629')
     for provider in discovery["providers"]:
         mine = [r for r in discovery["results"] if provider in r["found_by"]]
         counts[provider] = {
@@ -676,6 +689,13 @@ NATIVE_SEARCHES = {"claude": claude_search, "codex": codex_search}
 
 
 def _run_cli(command):
+    """The command's stdout. After it reports a usage limit, it is not run again for an hour."""
+    with web_gate._locked_state() as state:
+        paused_until = state.get("usage_limits", {}).get(command[0], 0)
+    if paused_until > time.time():
+        raise RuntimeError(
+            f"{command[0]} hit its usage limit, paused until {web_gate._clock_time(paused_until)}"
+        )
     run = subprocess.run(
         command,
         check=False,
@@ -693,26 +713,6 @@ def _run_cli(command):
                 pauses[command[0]] = time.time() + USAGE_LIMIT_PAUSE_SECONDS
         raise RuntimeError(f"{command[0]} exited {run.returncode}: {fault}")
     return run.stdout
-
-    """The command's stdout. After it reports a usage limit, it is not run again for an hour."""
-    with web_gate._locked_state() as state:
-        paused_until = state.get("usage_limits", {}).get(command[0], 0)
-    if paused_until > time.time():
-        raise RuntimeError(
-            f"{command[0]} hit its usage limit, paused until {web_gate._clock_time(paused_until)}"
-        )
-
-def _error_line(run):
-    r"""The one line of a failed command's stderr that names the fault; Node prints a stack
-    and an object dump around it.
-
-    >>> dump = "[TypeError: fetch failed] {\n  [cause]: Error: connect ECONNREFUSED\n}\n"
-    >>> _error_line(subprocess.CompletedProcess("node", 1, "", dump))
-    '[cause]: Error: connect ECONNREFUSED'
-    """
-    lines = [line.strip() for line in run.stderr.splitlines() if line.strip()]
-    named = [line for line in lines if "Error:" in line]
-    return (named or lines or ["no message"])[-1][:200]
 
 
 def _codex_fault(stream):
@@ -732,6 +732,19 @@ def _codex_fault(stream):
         elif event.get("type") == "turn.failed":
             fault = event.get("error", {}).get("message") or fault
     return fault[:200] if fault else None
+
+
+def _error_line(run):
+    r"""The one line of a failed command's stderr that names the fault; Node prints a stack
+    and an object dump around it.
+
+    >>> dump = "[TypeError: fetch failed] {\n  [cause]: Error: connect ECONNREFUSED\n}\n"
+    >>> _error_line(subprocess.CompletedProcess("node", 1, "", dump))
+    '[cause]: Error: connect ECONNREFUSED'
+    """
+    lines = [line.strip() for line in run.stderr.splitlines() if line.strip()]
+    named = [line for line in lines if "Error:" in line]
+    return (named or lines or ["no message"])[-1][:200]
 
 
 def parse_claude_stream(stream):
@@ -801,6 +814,47 @@ def parse_codex_stream(stream):
     raise RuntimeError("the model made no web search call")
 
 
+def degraded_searches(providers):
+    """The searches that failed, or stood in for a broken one, in a run's provider states.
+
+    >>> fallback = {"status": "ok", "queries": [{"status": "ok", "tier": "searxng"}]}
+    >>> worked = {"status": "ok", "queries": [{"status": "ok"}]}
+    >>> degraded_searches({"yours": fallback, "claude": worked, "codex": {"status": "failed", "queries": []}})
+    ['yours', 'codex']
+    """
+    return [
+        name
+        for name, state in providers.items()
+        if state["status"] in ("failed", "partial")
+        or any(entry.get("tier") == "searxng" for entry in state["queries"])
+    ]
+
+
+def count_degraded_runs(providers):
+    """Counts each search's degraded runs in a row, and sends one desktop notice at the third.
+    A run answered from the cache, or that left the search out, says nothing about it."""
+    degraded = degraded_searches(providers)
+    to_notify = []
+    with web_gate._locked_state() as state:
+        in_a_row = state.setdefault("degraded_runs", {})
+        for name, provider in providers.items():
+            if name in degraded:
+                in_a_row[name] = in_a_row.get(name, 0) + 1
+                if in_a_row[name] == DEGRADED_RUNS_BEFORE_NOTICE:
+                    to_notify.append(name)
+            elif any(
+                entry["status"] == "ok" and entry.get("tier") != "cache"
+                for entry in provider["queries"]
+            ):
+                in_a_row[name] = 0
+    for name in to_notify:
+        reasons = [entry.get("reason", "") for entry in providers[name]["queries"]]
+        web_gate._notify(
+            f"{SEARCH_NAMES[name]} keeps failing",
+            f"{DEGRADED_RUNS_BEFORE_NOTICE} runs in a row. Last reason: {max(reasons, key=len)}",
+        )
+
+
 def log_union(item, discovery, mode, pages_read=(), skipped=()):
     """One web-log line with the search-to-page mapping, without query text or full URLs."""
     queries = item["queries"]
@@ -834,6 +888,7 @@ def log_union(item, discovery, mode, pages_read=(), skipped=()):
             "mode": mode,
             "item": _hash(str(item["id"])),
             "providers": providers,
+            "degraded": degraded_searches(discovery["providers"]),
             "coverage": coverage(discovery),
             "results": [
                 {
@@ -1092,6 +1147,63 @@ def _read_web_page(url):
     return markdown, None
 
 
+def _pdf_text(url):
+    """The text of the PDF at `url`. Raises when it is not a PDF, or one with no text in it."""
+    if not shutil.which("pdftotext"):
+        raise RuntimeError("reading a PDF needs pdftotext (install poppler)")
+    # Many sites refuse Python's own user agent.
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    opener = urllib.request.build_opener(_PublicHTTP, _PublicHTTPS)
+    with opener.open(request, timeout=PDF_TIMEOUT_SECONDS) as response:
+        content = response.read(PDF_MAX_BYTES + 1)
+    if b"%PDF-" not in content[:1024]:
+        raise RuntimeError(NOT_A_PDF)
+    if len(content) > PDF_MAX_BYTES:
+        raise RuntimeError(f"the PDF is over {PDF_MAX_BYTES // 1024**2} MB")
+    run = subprocess.run(
+        ["pdftotext", "-", "-"],
+        check=False,
+        input=content,
+        capture_output=True,
+        timeout=PDF_TIMEOUT_SECONDS,
+    )
+    text = run.stdout.decode(errors="replace").strip()
+    if len(text) < MIN_PAGE_CHARS:
+        raise RuntimeError("the PDF holds no text (a scan, or locked)")
+    return text
+
+
+class _PublicHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _refuse_private_peer(self)
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _refuse_private_peer(self)
+
+
+class _PublicHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTPConnection, req)
+
+
+class _PublicHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPSConnection, req)
+
+
+def _refuse_private_peer(connection):
+    """Raises before the request is sent when the connection reached this machine or its network.
+    A web page may have chosen the address, and this runs for every redirect too."""
+    address = connection.sock.getpeername()[0].split("%")[0]
+    if not ipaddress.ip_address(address).is_global:
+        connection.close()
+        raise RuntimeError(f"{connection.host} is a private address")
+
+
 def _through_gate(tool_name, tool_input, fetch):
     """Run fetch() under the web gate as if it were that tool call.
 
@@ -1189,63 +1301,6 @@ def _crawl(url, mode):
 def _get_json(url):
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read().decode()
-def _pdf_text(url):
-    """The text of the PDF at `url`. Raises when it is not a PDF, or one with no text in it."""
-    if not shutil.which("pdftotext"):
-        raise RuntimeError("reading a PDF needs pdftotext (install poppler)")
-    # Many sites refuse Python's own user agent.
-    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    opener = urllib.request.build_opener(_PublicHTTP, _PublicHTTPS)
-    with opener.open(request, timeout=PDF_TIMEOUT_SECONDS) as response:
-        content = response.read(PDF_MAX_BYTES + 1)
-    if b"%PDF-" not in content[:1024]:
-        raise RuntimeError(NOT_A_PDF)
-    if len(content) > PDF_MAX_BYTES:
-        raise RuntimeError(f"the PDF is over {PDF_MAX_BYTES // 1024**2} MB")
-    run = subprocess.run(
-        ["pdftotext", "-", "-"],
-        check=False,
-        input=content,
-        capture_output=True,
-        timeout=PDF_TIMEOUT_SECONDS,
-    )
-    text = run.stdout.decode(errors="replace").strip()
-    if len(text) < MIN_PAGE_CHARS:
-        raise RuntimeError("the PDF holds no text (a scan, or locked)")
-    return text
-
-
-class _PublicHTTPConnection(http.client.HTTPConnection):
-    def connect(self):
-        super().connect()
-        _refuse_private_peer(self)
-
-
-class _PublicHTTPSConnection(http.client.HTTPSConnection):
-    def connect(self):
-        super().connect()
-        _refuse_private_peer(self)
-
-
-class _PublicHTTP(urllib.request.HTTPHandler):
-    def http_open(self, req):
-        return self.do_open(_PublicHTTPConnection, req)
-
-
-class _PublicHTTPS(urllib.request.HTTPSHandler):
-    def https_open(self, req):
-        return self.do_open(_PublicHTTPSConnection, req)
-
-
-def _refuse_private_peer(connection):
-    """Raises before the request is sent when the connection reached this machine or its network.
-    A web page may have chosen the address, and this runs for every redirect too."""
-    address = connection.sock.getpeername()[0].split("%")[0]
-    if not ipaddress.ip_address(address).is_global:
-        connection.close()
-        raise RuntimeError(f"{connection.host} is a private address")
-
-
 
 
 def _post_json(url, body, headers=None):
