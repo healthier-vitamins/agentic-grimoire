@@ -71,6 +71,8 @@ import re
 import shutil
 import subprocess
 import sys
+import http.client
+import ipaddress
 import tempfile
 import time
 import urllib.parse
@@ -106,6 +108,20 @@ GATE_BUSY = "The web gate is at its pace limit"
 GATE_NEKO_ONLY = "is on the Neko-only list"
 NEKO_ONLY = (
     "neko-only"  # skip reason; these URLs are printed so an agent can open them in Neko
+)
+PDF_ADDRESS = re.compile(r"\.pdf$|/e?pdf(/|$)", re.IGNORECASE)  # tested on the path
+PDF_MAX_BYTES = 50 * 1024 * 1024
+PDF_TIMEOUT_SECONDS = 60
+NOT_A_PDF = "the address did not send a PDF"
+# The sites that carry copies of arXiv papers, with the paper's number: 2210.03629 or hep-th/9901001
+ARXIV_PAPER = re.compile(
+    r"^https?://(?:(?:[\w-]+\.)*(?:arxiv|alphaxiv|ar5iv)\.org/(?:abs|pdf|html|overview)"
+    r"|huggingface\.co/papers)/"
+    r"(?P<number>\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})(?:v\d+)?(?:\.pdf)?/?$",
+    re.IGNORECASE,
+)
+ARXIV_STUB_CHARS = (
+    2_000  # a paper sent in as a PDF has a web page with only a licence line
 )
 
 LOCAL = "yours"
@@ -998,7 +1014,27 @@ def _opened_reply(opened, reply):
 
 
 def read_page(url):
-    """(markdown, None), or (None, why it was skipped)."""
+    """(page text, None), or (None, why it was skipped)."""
+    if not PDF_ADDRESS.search(urllib.parse.urlsplit(url).path):
+        return _read_web_page(url)
+    paper = ARXIV_PAPER.match(url.partition("?")[0])
+    if paper:
+        text, _ = _read_web_page(f"https://arxiv.org/html/{paper['number']}")
+        if text and len(text) >= ARXIV_STUB_CHARS:
+            return text, None
+    text, reason = _through_gate(
+        "mcp__crawl4ai__md", {"url": url, "f": "pdf"}, lambda: _pdf_text(url)
+    )
+    if text is not None:
+        return text, None
+    if paper:
+        return _read_web_page(f"https://arxiv.org/abs/{paper['number']}")
+    if NOT_A_PDF in reason:
+        return _read_web_page(url)
+    return None, reason
+
+
+def _read_web_page(url):
     text, reason = _through_gate(
         "mcp__crawl4ai__md", {"url": url, "f": "fit"}, lambda: _crawl(url, "fit")
     )
@@ -1111,6 +1147,63 @@ def _crawl(url, mode):
 def _get_json(url):
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read().decode()
+def _pdf_text(url):
+    """The text of the PDF at `url`. Raises when it is not a PDF, or one with no text in it."""
+    if not shutil.which("pdftotext"):
+        raise RuntimeError("reading a PDF needs pdftotext (install poppler)")
+    # Many sites refuse Python's own user agent.
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    opener = urllib.request.build_opener(_PublicHTTP, _PublicHTTPS)
+    with opener.open(request, timeout=PDF_TIMEOUT_SECONDS) as response:
+        content = response.read(PDF_MAX_BYTES + 1)
+    if b"%PDF-" not in content[:1024]:
+        raise RuntimeError(NOT_A_PDF)
+    if len(content) > PDF_MAX_BYTES:
+        raise RuntimeError(f"the PDF is over {PDF_MAX_BYTES // 1024**2} MB")
+    run = subprocess.run(
+        ["pdftotext", "-", "-"],
+        check=False,
+        input=content,
+        capture_output=True,
+        timeout=PDF_TIMEOUT_SECONDS,
+    )
+    text = run.stdout.decode(errors="replace").strip()
+    if len(text) < MIN_PAGE_CHARS:
+        raise RuntimeError("the PDF holds no text (a scan, or locked)")
+    return text
+
+
+class _PublicHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _refuse_private_peer(self)
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _refuse_private_peer(self)
+
+
+class _PublicHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTPConnection, req)
+
+
+class _PublicHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPSConnection, req)
+
+
+def _refuse_private_peer(connection):
+    """Raises before the request is sent when the connection reached this machine or its network.
+    A web page may have chosen the address, and this runs for every redirect too."""
+    address = connection.sock.getpeername()[0].split("%")[0]
+    if not ipaddress.ip_address(address).is_global:
+        connection.close()
+        raise RuntimeError(f"{connection.host} is a private address")
+
+
 
 
 def _post_json(url, body, headers=None):

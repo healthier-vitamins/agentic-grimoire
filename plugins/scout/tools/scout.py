@@ -282,6 +282,12 @@ def check_node():
     )
 
 
+def check_pdftotext():
+    if not shutil.which("pdftotext"):
+        return False, "pdftotext is missing, so PDFs are skipped"
+    return True, "reads PDFs"
+
+
 def check_docker():
     code, output = run(["docker", "info", "--format", "{{.ServerVersion}}"], timeout=20)
     if code != 0:
@@ -894,6 +900,16 @@ def steps(choice):
         Step(
             "Docker",
             check_docker,
+        Step(
+            "pdftotext",
+            check_pdftotext,
+            hints={
+                "darwin": "brew install poppler",
+                "linux": "sudo apt install poppler-utils (Fedora: poppler-utils, Arch: poppler)",
+                "any": "install poppler",
+            },
+            optional=True,
+        ),
             None,
             "",
             {
