@@ -70,7 +70,7 @@ between them. Do not change anything outside the markers.
 Then fetch researcher.md, executor.md and Explore.md from
 https://raw.githubusercontent.com/healthier-vitamins/agentic-grimoire/main/agents/
 and write each to ~/.claude/agents/ under the same name, replacing any existing copy.
-In ~/.claude/settings.json, set env.CLAUDE_CODE_SUBAGENT_MODEL to "sonnet" and keep every
+In ~/.claude/settings.json, set env.CLAUDE_CODE_SUBAGENT_MODEL to "opus" and keep every
 other key unchanged.
 ```
 
