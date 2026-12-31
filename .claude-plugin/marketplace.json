@@ -75,10 +75,8 @@
     },
     {
       "name": "huashu-design",
-      "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace. Sketchbook uses it.",
-      "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" },
-      "strict": false,
-      "skills": ["./"]
+      "description": "alchaincyf/huashu-design, packaged here so it installs and updates from a marketplace.",
+      "source": { "source": "url", "url": "https://github.com/alchaincyf/huashu-design.git" }
     },
     {
       "name": "threejs",
