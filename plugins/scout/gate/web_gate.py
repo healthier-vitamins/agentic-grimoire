@@ -65,6 +65,10 @@ LOG_DIR = (
     / "web-logs"
 )
 NEKO_SITES_FILE = Path.home() / ".config" / "web-gate" / "neko-sites.txt"
+# A site the gate listed itself gets another try after this long: one wrong or old challenge must
+# not block it for good, and a site that still shows one is listed again on that try.
+LEARNED_SITE_DAYS = 14
+LEARNED_ON = re.compile(r"# learned (\d{4}-\d\d-\d\d)")
 
 # The pace of a fast, multitasking power user, the same in every session.
 SEARCH_GAP_SECONDS = (6.0, 10.0)
@@ -103,7 +107,7 @@ BOT_CHALLENGE = re.compile(
     r"|just a moment\.\.\.|attention required!|sorry, you have been blocked"
     # "Structural" is Crawl4AI's guess about an empty page, which it also says of any PDF.
     r"|request unsuccessful|blocked by anti-bot(?! protection: structural)"
-    r"|unusual traffic from your computer"
+    r"|(verifying|checking) your browser|unusual traffic from your computer"
     r"|press (&|and) hold to confirm|please (complete|solve) (the|this) "
     r"(security check|captcha)"
     # Markers from a challenge page's source.
@@ -964,21 +968,33 @@ def _neko_only_refusal(call):
 
 
 def _neko_sites():
-    with contextlib.suppress(FileNotFoundError):
+    """The listed sites. A line the user or scout wrote stays until it is deleted; a line the
+    gate added ("klook.com  # learned 2026-12-01") counts for LEARNED_SITE_DAYS."""
+    try:
         lines = NEKO_SITES_FILE.read_text().splitlines()
-        return [
-            line.split("#")[0].strip() for line in lines if line.split("#")[0].strip()
-        ]
-    return []
+    except FileNotFoundError:
+        return []
+    oldest_day = datetime.fromtimestamp(_clock() - LEARNED_SITE_DAYS * 86400)
+    sites = []
+    for line in lines:
+        site = line.split("#")[0].strip()
+        learned = LEARNED_ON.search(line)
+        if not site:
+            continue
+        if learned and learned[1] < f"{oldest_day:%Y-%m-%d}":
+            continue  # due another try
+        sites.append(site)
+    return sites
 
 
 def _add_neko_sites(sites):
     new_sites = [site for site in sites if site not in _neko_sites()]
     if new_sites:
+        today = datetime.fromtimestamp(_clock())
         NEKO_SITES_FILE.parent.mkdir(parents=True, exist_ok=True)
         with NEKO_SITES_FILE.open("a") as neko_list:
             neko_list.writelines(
-                f"{site}  # learned {datetime.now():%Y-%m-%d}\n" for site in new_sites
+                f"{site}  # learned {today:%Y-%m-%d}\n" for site in new_sites
             )
 
 

@@ -1,7 +1,8 @@
 # Sites the web gate sends to Neko instead of Crawl4AI, curl or WebFetch.
 # One site per line ("klook.com", no www). The gate appends a site when it shows a bot
 # challenge (captcha, Cloudflare, DataDome, PerimeterX, Incapsula) to an automated reader.
-# Delete a line to let automated readers try that site again.
+# A line the gate added carries its date and counts for 14 days; then automated readers may try
+# that site again. Any other line stays: delete it to let them try.
 klook.com        # shows a captcha to automated readers
 researchgate.net # DataDome captcha
 reuters.com      # DataDome

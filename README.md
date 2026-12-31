@@ -232,7 +232,7 @@ updates. Rerun `scout setup` after changing one: it recreates any container whos
 | `~/.config/scout/searxng/settings.yml` | SearXNG's engines, with a secret key generated for this machine. The SearXNG container takes ownership of this file when it starts, so edit it with `sudo` on Linux. |
 | `~/.config/crawl4ai/.llm.env` | Crawl4AI's API token, generated. Setup also stores it in Claude's and Codex's MCP settings, since Crawl4AI's MCP endpoint refuses calls without it. |
 | `~/.config/web-gate/policy.toml` | How long the gate keeps a page, per site: searches 1 day, pages 3 days, docs and papers 30 days, prices and bookings never. The pace is fixed in `web_gate.py`. |
-| `~/.config/web-gate/neko-sites.txt` | Sites that block automated readers, opened only in Neko. The gate adds a site when it sees a challenge. |
+| `~/.config/web-gate/neko-sites.txt` | Sites that block automated readers, opened only in Neko. The gate adds a site when it sees a challenge, and lets it be tried again after 14 days. A line you write yourself stays. |
 | `~/.config/scout/signin.local.toml` | Your own sign-in sites, such as a school or work portal. Never shipped; see [the sign-in README](plugins/scout/signin/README.md). |
 
 **Ports** are fixed: SearXNG 8888, Crawl4AI 11235, Neko viewer 8090, Chrome DevTools 9222, Neko

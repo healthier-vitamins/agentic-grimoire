@@ -283,6 +283,17 @@ def test_bot_challenge_adds_site_to_neko_list(clock):
     assert "Neko" in web_gate.before_call(md_call("https://shop.example.com/b"), "t2")
 
 
+def test_a_site_the_gate_listed_itself_is_tried_again_after_two_weeks(clock):
+    web_gate.NEKO_SITES_FILE.write_text("klook.com  # shows a captcha\n")
+    web_gate._add_neko_sites(["code.example.com"])
+    clock.pause(13 * 86400)
+    assert web_gate._neko_sites() == ["klook.com", "code.example.com"]
+    clock.pause(2 * 86400)
+    assert web_gate._neko_sites() == ["klook.com"]
+    web_gate._add_neko_sites(["code.example.com"])  # it showed a challenge again
+    assert web_gate._neko_sites() == ["klook.com", "code.example.com"]
+
+
 def test_rate_limit_rests_site_but_keeps_crawl4ai(clock):
     web_gate.after_call(
         md_call("https://code.example.com/a"), "t1", "429 Too Many Requests", False
@@ -334,6 +345,7 @@ def test_a_refusing_status_rests_the_site(answer, clock):
     "page",
     [
         "Just a moment...",
+        "Verifying your browser\nComplete the check below to continue",
         "Verify you are human by completing the action below.",
         "Request unsuccessful. Incapsula incident ID: 123-456",
         "Please complete the security check to access this page.",
