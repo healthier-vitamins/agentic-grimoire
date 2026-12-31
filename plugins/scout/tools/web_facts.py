@@ -153,6 +153,11 @@ COSMETIC_PARAM = re.compile(
 NATIVE_PROMPT = "Call web search exactly once with this exact query, then reply DONE: "
 
 READ_PROMPT = (
+USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
+# shortcut: a fixed pause, so a limit that lasts days costs one failed call an hour; read the
+# reset time from the message if those calls matter.
+USAGE_LIMIT_PAUSE_SECONDS = 3600
+DEGRADED_RUNS_BEFORE_NOTICE = 3
     "Open this exact page with your web tool, without searching: {url}\n"
     "Report what the page says that helps answer: {ask}\n"
     "Quote prices, dates, names and numbers exactly, and include complaints or warnings. "
@@ -681,9 +686,21 @@ def _run_cli(command):
         cwd=tempfile.gettempdir(),
     )
     if run.returncode != 0:
-        raise RuntimeError(f"{command[0]} exited {run.returncode}: {_error_line(run)}")
+        fault = _codex_fault(run.stdout) or _error_line(run)
+        if USAGE_LIMIT.search(fault):
+            with web_gate._locked_state() as state:
+                pauses = state.setdefault("usage_limits", {})
+                pauses[command[0]] = time.time() + USAGE_LIMIT_PAUSE_SECONDS
+        raise RuntimeError(f"{command[0]} exited {run.returncode}: {fault}")
     return run.stdout
 
+    """The command's stdout. After it reports a usage limit, it is not run again for an hour."""
+    with web_gate._locked_state() as state:
+        paused_until = state.get("usage_limits", {}).get(command[0], 0)
+    if paused_until > time.time():
+        raise RuntimeError(
+            f"{command[0]} hit its usage limit, paused until {web_gate._clock_time(paused_until)}"
+        )
 
 def _error_line(run):
     r"""The one line of a failed command's stderr that names the fault; Node prints a stack
@@ -696,6 +713,25 @@ def _error_line(run):
     lines = [line.strip() for line in run.stderr.splitlines() if line.strip()]
     named = [line for line in lines if "Error:" in line]
     return (named or lines or ["no message"])[-1][:200]
+
+
+def _codex_fault(stream):
+    """The last error in a `codex exec --json` stream, or None. Codex reports its errors there,
+    while its stderr holds only a progress line.
+
+    >>> _codex_fault('{"type":"turn.failed","error":{"message":"You hit your usage limit."}}')
+    'You hit your usage limit.'
+    >>> _codex_fault('{"type":"turn.started"}') is None
+    True
+    """
+    fault = None
+    for line in stream.splitlines():
+        event = json.loads(line) if line.startswith("{") else {}
+        if event.get("type") == "error":
+            fault = event.get("message") or fault
+        elif event.get("type") == "turn.failed":
+            fault = event.get("error", {}).get("message") or fault
+    return fault[:200] if fault else None
 
 
 def parse_claude_stream(stream):
