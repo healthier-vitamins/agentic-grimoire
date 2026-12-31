@@ -168,9 +168,10 @@ def test_docstring_examples():
 def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
     report, _ = run()
     results = {r["url"]: r for r in report["discovery"]["results"]}
+    # Two searches found the gripes page, so it passes Claude's first hit.
     assert list(results) == [
         "https://www.luma.example/guide?utm_source=x",
-        "https://gripes.example/k",  # two searches found it, so it passes Claude's first hit
+        "https://gripes.example/k",
         "https://claude.example/n",
         "https://codex.example/c",
         "https://local.example/a",
@@ -187,7 +188,7 @@ def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
         "claude": {"pages": 3, "only_here": 1, "missed": 2},
         "codex": {"pages": 2, "only_here": 1, "missed": 3},
     }
-    assert report["read_found_by"]["https://claude.example/n"] == ["claude"]
+    assert report["read_found_by"]["https://gripes.example/k"] == ["yours", "claude"]
     assert statuses(report) == {"yours": "ok", "claude": "ok", "codex": "ok"}
 
 
