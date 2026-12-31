@@ -40,7 +40,7 @@ from starlette.requests import Request
 from starlette.routing import Mount
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tether.access import AccessDenied, AccessVerifier
+from tether.access import AccessDenied, AccessUncheckable, AccessVerifier
 from tether.calllog import append_call
 from tether.closed_sessions import serve_leaving_clients
 from tether.devices import Device, load_devices
@@ -335,7 +335,8 @@ def _without_controls(query: Any) -> Any:
 
 
 class AccessGate:
-    """ASGI wrapper that refuses every request that does not sign in, with 401."""
+    """ASGI wrapper that refuses every request that does not sign in, with 401. When it cannot
+    check a sign-in it answers 503, since a 401 would make the client drop a good one."""
 
     def __init__(self, app: ASGIApp, hub: Hub, verifier: AccessVerifier | None):
         self.app = app
@@ -356,6 +357,9 @@ class AccessGate:
             )
         except AccessDenied:
             await _respond(send, 401, "Unauthorized")
+            return
+        except AccessUncheckable:
+            await _respond(send, 503, "Cloudflare's sign-in keys are out of reach. Try again.")
             return
         await serve_leaving_clients(self.app, scope, receive, send)
 

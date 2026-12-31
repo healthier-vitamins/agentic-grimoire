@@ -1,8 +1,8 @@
 """`read_page` on nexus: the text of one public page, read by scout's Crawl4AI through its web gate.
 
 Only public addresses are read. The caller may be a Claude that a web page has misled, and nexus
-sits in the owner's home network, beside the router and other private pages. Crawl4AI checks the
-address again, and after each redirect.
+sits in the owner's home network, beside the router and other private pages. Crawl4AI, and scout's
+own PDF download, check the address again, and after each redirect.
 """
 
 import asyncio

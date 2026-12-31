@@ -8,7 +8,7 @@ from typing import Any, Protocol
 
 import jwt
 
-__all__ = ["AccessDenied", "AccessVerifier", "SigningKeys"]
+__all__ = ["AccessDenied", "AccessUncheckable", "AccessVerifier", "SigningKeys"]
 
 SIGNING_ALGORITHM = "RS256"
 KEY_FETCH_TIMEOUT_SECONDS = 5  # PyJWT waits 30 s for Cloudflare's keys by itself
@@ -16,6 +16,10 @@ KEY_FETCH_TIMEOUT_SECONDS = 5  # PyJWT waits 30 s for Cloudflare's keys by itsel
 
 class AccessDenied(Exception):
     """The request has no Access token, or the token failed a check."""
+
+
+class AccessUncheckable(Exception):
+    """Cloudflare's signing keys could not be fetched, so the token may well be genuine."""
 
 
 class SigningKeys(Protocol):
@@ -53,5 +57,7 @@ class AccessVerifier:
                 issuer=self.issuer,
                 options={"require": ["exp"]},  # else a token without one never expires
             )
+        except jwt.PyJWKClientConnectionError as error:
+            raise AccessUncheckable(str(error)) from error
         except jwt.PyJWTError as error:
             raise AccessDenied(str(error)) from error
