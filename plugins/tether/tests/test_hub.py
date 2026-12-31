@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import anyio
 import httpx
+import jwt
 import pytest
 from mcp.server.streamable_http import StreamableHTTPServerTransport
 
@@ -45,6 +46,17 @@ async def test_stranger_gets_401_on_every_path(stack, access):
         assert (await client.get("/")).status_code == 401
         assert (await client.post("/mcp", headers=stranger)).status_code == 401
         assert (await client.post("/agent/mcp", headers=unknown_device)).status_code == 401
+
+
+async def test_a_sign_in_that_cannot_be_checked_gets_503_not_401(stack, access, monkeypatch):
+    class UnreachableKeys:
+        def get_signing_key_from_jwt(self, token):
+            raise jwt.PyJWKClientConnectionError("Fail to fetch data from the url")
+
+    monkeypatch.setattr(access.verifier, "signing_keys", UnreachableKeys())
+    async with httpx.AsyncClient(base_url=stack.hub_url) as client:
+        assert (await client.post("/mcp", headers=access.owner_headers())).status_code == 503
+        assert (await client.post("/mcp")).status_code == 401
 
 
 async def test_owner_searches_through_nexus_and_one_line_is_logged(stack, access):
