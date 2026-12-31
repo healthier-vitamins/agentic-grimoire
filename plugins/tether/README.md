@@ -43,7 +43,8 @@ tether=$(ls -t ~/.codex/plugins/cache/agentic-grimoire/tether/*/bin/tether | hea
 ```
 
 Tether offers two tools: `web_search`, and `read_page`, which returns the text of one public page
-through Scout's Crawl4AI and web gate, cut at 20,000 characters. It refuses addresses in your home
+through Scout's web gate, cut at 20,000 characters. Crawl4AI reads it, or Neko when Crawl4AI cannot,
+in a private window without your signed-in accounts. It refuses addresses in your home
 network and on your tailnet. A setup made before `read_page` offers only search until you add it
 to `offers` in `devices.toml`: `offers = ["web_search", "read_page"]`.
 

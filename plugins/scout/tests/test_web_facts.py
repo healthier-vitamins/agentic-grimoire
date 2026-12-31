@@ -5,6 +5,8 @@ import http.server
 import importlib.machinery
 import importlib.util
 import json
+import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -168,8 +170,8 @@ def test_three_searches_overlap_and_unique_hits_keep_every_hit(run):
     results = {r["url"]: r for r in report["discovery"]["results"]}
     assert list(results) == [
         "https://www.luma.example/guide?utm_source=x",
+        "https://gripes.example/k",  # two searches found it, so it passes Claude's first hit
         "https://claude.example/n",
-        "https://gripes.example/k",
         "https://codex.example/c",
         "https://local.example/a",
     ]
@@ -740,7 +742,11 @@ def pages(monkeypatch):
             raise RuntimeError(web_facts.NOT_A_PDF)
         return pdfs[url]
 
+    def neko(url):
+        raise RuntimeError("could not connect to Neko")
+
     monkeypatch.setattr(web_facts, "_through_gate", through_gate)
+    monkeypatch.setattr(web_facts, "_run_page_helper", neko)
     monkeypatch.setattr(web_facts, "_crawl", crawl)
     monkeypatch.setattr(web_facts, "_pdf_text", pdf_text)
     return web, pdfs, fetched
@@ -757,6 +763,40 @@ def test_a_pdf_is_downloaded_and_a_page_that_only_looks_like_one_is_crawled(page
         "https://a.example/pdf/viewer",
         "https://a.example/pdf/viewer",
     ]
+
+
+def test_a_page_the_plain_readers_cannot_open_is_read_in_neko(pages, monkeypatch):
+    web, _, _ = pages
+    web["https://a.example/empty"] = ""
+    text, reason = web_facts.read_page("https://a.example/empty")
+    assert text is None
+    assert reason.startswith("empty page; in Neko: ") and "could not connect" in reason
+    monkeypatch.setattr(web_facts, "_run_page_helper", lambda url: f"neko read {url}")
+    for address in ("https://a.example/empty", "https://a.example/refused.pdf"):
+        assert web_facts.read_page(address) == (f"neko read {address}", None)
+
+
+def test_a_neko_only_page_that_was_read_is_not_handed_back(run, monkeypatch):
+    monkeypatch.setattr(
+        web_facts.web_gate, "_neko_sites", lambda: ["luma.example", "local.example"]
+    )
+    report, _ = run()
+    assert "https://www.luma.example/guide?utm_source=x" in report["pages_read"]
+    assert report["neko_only"] == ["https://local.example/a"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+@pytest.mark.parametrize(
+    "url", ["http://127.0.0.1:1/", "http://[::1]/", "http://100.100.1.1/", "file:///x"]
+)
+def test_the_neko_reader_refuses_a_private_address_before_it_opens_a_window(url):
+    with pytest.raises(RuntimeError, match="private address"):
+        web_facts._run_page_helper(url)
+
+
+@pytest.mark.skipif(os.environ.get("SCOUT_LIVE") != "1", reason="drives the real Neko")
+def test_neko_reads_a_page():
+    assert "documentation examples" in web_facts._run_page_helper("https://example.com")
 
 
 def test_an_arxiv_pdf_is_read_from_its_web_page_then_the_pdf_then_the_abstract(pages):

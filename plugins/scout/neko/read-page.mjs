@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// One page read in Neko, for scripts whose plain readers could not open it.
+// Usage: node read-page.mjs URL BLOCK_SIGNAL   (BLOCK_SIGNAL: the web gate's pattern for a block page)
+// Prints {"text", "url"}; or {"pdf": "<base64>", "url"} when the address holds a PDF.
+//
+// The page opens in a private window of its own, with no cookies: Neko's normal window holds the
+// owner's signed-in accounts, and the address may come from a page or a caller that nobody vetted.
+// Page visits to a private address are refused, on every redirect too. A page's own scripts are
+// held back from the home network by Chrome, which asks for a permission this window never has.
+// The caller paces it through the web gate, as web-facts does.
+
+import dns from "node:dns/promises";
+import net from "node:net";
+
+const CDP = process.env.SCOUT_CDP ?? "http://127.0.0.1:9222"; // a test points it elsewhere
+const WAIT_MS = 25_000; // a "checking your browser" page often lets Chrome through in 5 to 10 s
+const POLL_MS = 750;
+const MIN_TEXT_CHARS = 200; // less is a page still loading, or one with nothing to read
+const MAX_PDF_BYTES = 50 * 1024 * 1024;
+const [url, blockSignal] = process.argv.slice(2);
+const BLOCK_SIGNAL = new RegExp(blockSignal, "i");
+const BLOCK_PAGE_MAX_CHARS = 3_000; // as in the web gate: a longer page only mentions a captcha
+
+const NOT_PUBLIC = new net.BlockList();
+for (const [network, bits] of [
+  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.168.0.0", 16],
+  ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3],
+]) NOT_PUBLIC.addSubnet(network, bits, "ipv4");
+const PUBLIC_IPV6 = new net.BlockList();
+PUBLIC_IPV6.addSubnet("2000::", 3, "ipv6");
+// Documentation addresses, and the ranges that can carry a private IPv4 address inside them.
+for (const [network, bits] of [["2001:db8::", 32], ["2001::", 23], ["2002::", 16]])
+  NOT_PUBLIC.addSubnet(network, bits, "ipv6");
+
+function isPublicAddress(address) {
+  const bare = address.replace(/^\[|\]$/g, "");
+  if (net.isIPv4(bare)) return !NOT_PUBLIC.check(bare, "ipv4");
+  return net.isIPv6(bare) && PUBLIC_IPV6.check(bare, "ipv6") && !NOT_PUBLIC.check(bare, "ipv6");
+}
+
+async function isPublicPage(address) {
+  const { protocol, hostname } = new URL(address);
+  if (protocol !== "http:" && protocol !== "https:") return false;
+  const found = await dns.lookup(hostname.replace(/^\[|\]$/g, ""), { all: true }).catch(() => []);
+  return found.length > 0 && found.every((entry) => isPublicAddress(entry.address));
+}
+
+// `send` runs a DevTools command; `on` handles one kind of event.
+async function connectToBrowser() {
+  const { webSocketDebuggerUrl } = await (await fetch(`${CDP}/json/version`)).json();
+  const socket = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error("could not connect to Neko"));
+  });
+  let lastId = 0;
+  const pending = new Map();
+  const handlers = new Map();
+  socket.onmessage = (message) => {
+    const reply = JSON.parse(message.data);
+    if (reply.method) return handlers.get(reply.method)?.(reply.params);
+    const { resolve, reject } = pending.get(reply.id);
+    pending.delete(reply.id);
+    if (reply.error) reject(new Error(reply.error.message));
+    else resolve(reply.result);
+  };
+  return {
+    on: (event, handler) => handlers.set(event, handler),
+    send: (method, params = {}, sessionId = undefined) =>
+      new Promise((resolve, reject) => {
+        const id = ++lastId;
+        pending.set(id, { resolve, reject });
+        socket.send(JSON.stringify({ id, method, params, sessionId }));
+      }),
+  };
+}
+
+const READ_PAGE = `({
+  text: document.body?.innerText ?? "",
+  isLoaded: document.readyState === "complete",
+  isPdf: document.contentType === "application/pdf",
+  url: location.href,
+})`;
+
+// Chrome shows a PDF in a viewer with no text to read, so the page downloads its own address again.
+const READ_PDF = `(async () => {
+  const response = await fetch(location.href);
+  const file = await response.blob();
+  if (!response.ok || file.size > ${MAX_PDF_BYTES}) return null;
+  const reader = new FileReader();
+  await new Promise((resolve) => { reader.onload = resolve; reader.readAsDataURL(file); });
+  return reader.result.split(",")[1];
+})()`;
+
+function isBlockPage(text) {
+  return text.length <= BLOCK_PAGE_MAX_CHARS && BLOCK_SIGNAL.test(text);
+}
+
+async function readPage(browser, browserContextId) {
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId, background: true });
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
+  const send = (method, params) => browser.send(method, params, sessionId);
+  const evaluate = async (expression) => {
+    const { result } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    return result.value;
+  };
+
+  let refusedHost = null;
+  browser.on("Fetch.requestPaused", async ({ requestId, request }) => {
+    if (await isPublicPage(request.url)) return send("Fetch.continueRequest", { requestId }).catch(() => {}); // the page moved on
+    refusedHost = new URL(request.url).host;
+    return send("Fetch.failRequest", { requestId, errorReason: "AddressUnreachable" }).catch(() => {});
+  });
+  // The name may answer Chrome with another address than it gave the check above.
+  browser.on("Network.responseReceived", ({ type, response }) => {
+    if (type === "Document" && response.remoteIPAddress && !isPublicAddress(response.remoteIPAddress))
+      refusedHost = new URL(response.url).host;
+  });
+  await send("Network.enable");
+  await send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
+
+  const deadline = Date.now() + WAIT_MS;
+  const opened = send("Page.navigate", { url }).then(({ errorText }) => errorText);
+  let failure = null;
+  opened.then((errorText) => (failure = errorText ?? null), () => {});
+  let lastText = null;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    if (refusedHost) throw new Error(`${refusedHost} is a private address, or has none`);
+    if (failure) throw new Error(failure);
+    // A page that is moving to the next one has nothing to answer with; ask again.
+    const page = await evaluate(READ_PAGE).catch(() => null);
+    if (!page || page.url === "about:blank") continue;
+    if (page.isPdf) {
+      const pdf = await evaluate(READ_PDF);
+      if (!pdf) throw new Error("the PDF did not download, or is over 50 MB");
+      return { pdf, url: page.url };
+    }
+    const hasSettled = page.isLoaded && page.text === lastText;
+    lastText = page.text;
+    if (hasSettled && page.text.length >= MIN_TEXT_CHARS && !isBlockPage(page.text)) return { text: page.text, url: page.url };
+  }
+  if (lastText && isBlockPage(lastText)) throw new Error("the site showed a challenge or a block page");
+  if (lastText && lastText.length >= MIN_TEXT_CHARS) return { text: lastText, url };
+  throw new Error("the page showed no text");
+}
+
+try {
+  if (!(await isPublicPage(url))) throw new Error(`${new URL(url).host} is a private address, or has none`);
+  const browser = await connectToBrowser();
+  const { browserContextId } = await browser.send("Target.createBrowserContext", { disposeOnDetach: true });
+  try {
+    await browser.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
+    console.log(JSON.stringify(await readPage(browser, browserContextId)));
+  } finally {
+    await browser.send("Target.disposeBrowserContext", { browserContextId });
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
+process.stdout.write("", () => process.exit());

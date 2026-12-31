@@ -39,8 +39,8 @@ many pages it found, then one row per page naming the searches that listed it an
 --codex-read opens each URL with Codex and prints what it says about the question. Use it for
 links only Codex found. Each page costs about 40k Codex tokens and 10 s.
 
-ITEMS mode then reads the top N URLs of the merged list (N=2 by default, each rank across
-queries and searches in turn). Each page is read by the search that found it: the local
+ITEMS mode then reads the top N URLs of the merged list (N=2 by default): first the pages that
+more than one search found, then each rank across queries and searches in turn. Each page is read by the search that found it: the local
 Crawl4AI (through the gate) for pages your own search found, Codex for the rest it found, and
 Claude's WebFetch (through the gate) for pages only Claude found. Then the answer
 model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
@@ -55,10 +55,12 @@ read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON l
 Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
 queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
 (web-weekly-review) sums them.
-Page reading skips Neko-only sites (TripAdvisor, TikTok, Instagram): every such URL among
-the hits, read or not, comes back in "neko_only" for an agent to open in Neko.
-The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints');
-the script only makes sure that query's top hit gets read.
+A page your own search found that Crawl4AI cannot read (a Neko-only site such as TripAdvisor, a
+block page, an empty page) is opened in Neko (scout's neko/read-page.mjs), in a private window
+with none of the owner's accounts. Every hit on a Neko-only site that was still not read comes
+back in "neko_only" for an agent to open in Neko itself.
+The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints'), and passes
+a higher --pages when that query's top hit must be among the pages read.
 A PDF is downloaded and turned into text with pdftotext (the poppler package); an arXiv PDF is
 read from the paper's web page first. A page that is one of several copies of an arXiv paper
 (arXiv, alphaXiv, Hugging Face, ar5iv) counts once, by its arXiv number.
@@ -69,6 +71,7 @@ Pages are not checked for date or for whether they are about the right place; th
 answer's url per fact lets Claude spot-check.
 """
 
+import base64
 import functools
 import hashlib
 import http.client
@@ -113,6 +116,7 @@ PDF_ADDRESS = re.compile(r"\.pdf$|/e?pdf(/|$)", re.IGNORECASE)  # tested on the 
 PDF_MAX_BYTES = 50 * 1024 * 1024
 PDF_TIMEOUT_SECONDS = 60
 NOT_A_PDF = "the address did not send a PDF"
+NOT_PUBLIC = "not a public web address"
 # The sites that carry copies of arXiv papers, with the paper's number: 2210.03629 or hep-th/9901001
 ARXIV_PAPER = re.compile(
     r"^https?://(?:(?:[\w-]+\.)*(?:arxiv|alphaxiv|ar5iv)\.org/(?:abs|pdf|html|overview)"
@@ -148,6 +152,8 @@ NATIVE_CACHE = Path.home() / ".cache" / "web-cache" / "native"
 NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
 GOOGLE_HELPER = SCOUT_ROOT / "neko" / "google-search.mjs"
 GOOGLE_TIMEOUT_SECONDS = 45
+PAGE_HELPER = SCOUT_ROOT / "neko" / "read-page.mjs"
+PAGE_TIMEOUT_SECONDS = 60  # up to 25 s for the page, then a PDF downloads
 CLAUDE_SEARCH_MODEL = "haiku"  # it only runs the tool; the search itself is the same
 NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
@@ -369,11 +375,6 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     discovery = discover(item, native_off, live)
     results = discovery["results"]
     neko_sites = set(web_gate._neko_sites())
-    neko_only = [
-        result["url"]
-        for result in results
-        if web_gate._site_of(result["url"]) in neko_sites
-    ]
     pages, skipped = {}, []
     for result in results:
         if len(pages) == pages_per_item:
@@ -383,6 +384,12 @@ def research_item(item, pages_per_item, native_off=None, live=False):
             skipped.append({"url": result["url"], "reason": reason})
             continue
         pages[result["url"]] = text[:PAGE_CHARS]
+    neko_only = []
+    for result in results:
+        if result["url"] in pages:
+            continue  # already read, in Neko's private window
+        if web_gate._site_of(result["url"]) in neko_sites:
+            neko_only.append(result["url"])
     stay_local = native_off if native_off == "--no-native" else None
     for text in (*item["queries"], item["ask"]):
         stay_local = stay_local or native_refusal(item, text)
@@ -405,8 +412,9 @@ def research_item(item, pages_per_item, native_off=None, live=False):
 
 
 def merge_hits(hits_by_provider, queries):
-    """One entry per page, in reading order: rank 1 of every query (yours, Claude, Codex),
-    then rank 2, ... Each entry keeps every search's exact hit.
+    """One entry per page, in reading order: pages that more searches found come first. Within
+    the same number of searches: rank 1 of every query (yours, Claude, Codex), then rank 2, ...
+    Each entry keeps every search's exact hit.
 
     >>> local = {"q": [{"title": "A", "url": "https://www.a.com/x?utm_source=z", "snippet": "s"}]}
     >>> codex = {"q": [{"title": "B", "url": "https://b.com/"}, {"title": "A!", "url": "https://A.com/x?highlight=y"}]}
@@ -417,6 +425,13 @@ def merge_hits(hits_by_provider, queries):
     [('yours', 1, 'https://www.a.com/x?utm_source=z'), ('codex', 2, 'https://A.com/x?highlight=y')]
     >>> dedup[0]["rule"]
     'same after normalising'
+
+    A page that two searches found passes one that a single search ranked first:
+    >>> both = {"title": "Both", "url": "https://both.example/"}
+    >>> alone = {"title": "Alone", "url": "https://alone.example/"}
+    >>> results, _ = merge_hits({"yours": {"q": [alone, both]}, "codex": {"q": [both]}}, ["q"])
+    >>> [r["title"] for r in results]
+    ['Both', 'Alone']
     """
     results, by_key, dedup = [], {}, []
     for rank in range(1, HITS_PER_QUERY + 1):
@@ -458,6 +473,7 @@ def merge_hits(hits_by_provider, queries):
                 entry["hits"].append(hit)
                 if provider not in entry["found_by"]:
                     entry["found_by"].append(provider)
+    results.sort(key=lambda entry: len(entry["found_by"]), reverse=True)
     return results, dedup
 
 
@@ -1012,7 +1028,7 @@ def search(query):
 
 def read_result(result, ask):
     """(page text or notes, None), or (None, why it was skipped). A page goes to the search that
-    found it: Crawl4AI reads what your own search found, Codex and Claude read their own links."""
+    found it: read_page reads what your own search found, Codex and Claude read their own links."""
     if LOCAL in result["found_by"]:
         return read_page(result["url"])
     finder = "codex" if "codex" in result["found_by"] else "claude"
@@ -1111,7 +1127,18 @@ def _opened_reply(opened, reply):
 
 
 def read_page(url):
-    """(page text, None), or (None, why it was skipped)."""
+    """(page text, None), or (None, why it was skipped). Crawl4AI reads a page and a PDF is
+    downloaded; what they cannot open is tried once more in Neko, signed out."""
+    text, reason = _read_without_neko(url)
+    if text is not None or reason == NOT_PUBLIC:
+        return text, reason
+    text, neko_reason = _read_in_neko(url)
+    if text is not None:
+        return text, None
+    return None, f"{reason}; in Neko: {neko_reason}"
+
+
+def _read_without_neko(url):
     if not PDF_ADDRESS.search(urllib.parse.urlsplit(url).path):
         return _read_web_page(url)
     paper = ARXIV_PAPER.match(url.partition("?")[0])
@@ -1147,10 +1174,34 @@ def _read_web_page(url):
     return markdown, None
 
 
+def _read_in_neko(url):
+    """The page as a signed-out visitor sees it in Neko's Chrome, a PDF included."""
+    return _through_gate(
+        "mcp__neko-browser__browser_navigate",
+        {"url": url},
+        lambda: _run_page_helper(url),
+    )
+
+
+def _run_page_helper(url):
+    run = subprocess.run(
+        ["node", str(PAGE_HELPER), url, web_gate.BLOCK_SIGNAL.pattern],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=PAGE_TIMEOUT_SECONDS,
+    )
+    if run.returncode != 0:
+        raise RuntimeError(_error_line(run))
+    page = json.loads(run.stdout)
+    if "pdf" in page:
+        return _text_in_pdf(base64.b64decode(page["pdf"]))
+    return page["text"]
+
+
 def _pdf_text(url):
     """The text of the PDF at `url`. Raises when it is not a PDF, or one with no text in it."""
-    if not shutil.which("pdftotext"):
-        raise RuntimeError("reading a PDF needs pdftotext (install poppler)")
+    _require_pdftotext()
     # Many sites refuse Python's own user agent.
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     opener = urllib.request.build_opener(_PublicHTTP, _PublicHTTPS)
@@ -1160,6 +1211,16 @@ def _pdf_text(url):
         raise RuntimeError(NOT_A_PDF)
     if len(content) > PDF_MAX_BYTES:
         raise RuntimeError(f"the PDF is over {PDF_MAX_BYTES // 1024**2} MB")
+    return _text_in_pdf(content)
+
+
+def _require_pdftotext():
+    if not shutil.which("pdftotext"):
+        raise RuntimeError("reading a PDF needs pdftotext (install poppler)")
+
+
+def _text_in_pdf(content):
+    _require_pdftotext()
     run = subprocess.run(
         ["pdftotext", "-", "-"],
         check=False,
@@ -1212,7 +1273,7 @@ def _through_gate(tool_name, tool_input, fetch):
     """
     call = web_gate.describe_call(tool_name, tool_input)
     if call is None:
-        return None, "not a public web address"
+        return None, NOT_PUBLIC
     call_id = f"web-facts-{uuid.uuid4().hex[:12]}"
     while True:
         refusal = web_gate.before_call(call, call_id)
