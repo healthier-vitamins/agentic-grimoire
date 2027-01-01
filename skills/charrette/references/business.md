@@ -1,13 +1,13 @@
-# Business mode
+# When someone else pays or must approve
 
-From gstack `office-hours` phase 2A (garrytan/gstack, `office-hours/sections/phase-2a-startup-diagnostic.md`). The tone is direct, to the point of discomfort. Comfort means the answer isn't deep enough yet.
+From gstack `office-hours` phase 2A (garrytan/gstack, `office-hours/sections/phase-2a-startup-diagnostic.md`). Ask these in a direct tone. They count towards step 5's four questions, so choose the ones whose answers would change the pick.
 
-## Reality check (ask first)
+## Reality check (the first choice)
 
 "Has it produced one real outcome yet: one paying user, or one person who used it this week without being asked? Name them."
 
 - Skip it when the input already names a person and what they did or paid.
-- If the answer is weak, ask once more: "How many target customers have you talked to in the last two weeks? Exact number."
+- A weak answer makes demand the brief's riskiest assumption.
 - For an internal project, one internal user this week or the sponsor's committed yes counts as the outcome.
 
 **Interest is not demand.** Rank the evidence: prepay > signed contract > paid pilot > priced LOI > unpriced LOI > praise. Waitlists and "that's interesting" count for nothing.
@@ -32,8 +32,8 @@ For an internal project, Q4 becomes "the smallest demo that gets your sponsor to
 
 ## After the first answer
 
-Check how the answer frames things, once:
+Check how the answer frames things, and write what you find into the brief as an assumption:
 
-- Undefined terms ("seamless", "AI platform"): ask for a definition you could measure.
-- A hidden assumption: name one and ask whether it's verified.
+- Undefined terms ("seamless", "AI platform"): propose a definition you could measure.
+- A hidden assumption: name it, and say whether anything verifies it.
 - Hypothetical ("people would want") vs real ("three people spent 10 hours a week on it").

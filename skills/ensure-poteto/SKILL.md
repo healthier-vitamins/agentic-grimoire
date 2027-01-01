@@ -1,6 +1,6 @@
 ---
 name: ensure-poteto
-description: Load poteto-mode into this chat when its text is missing. Use when the user says "ensure poteto", or asks for poteto-mode "if it is not already in context".
+description: Load poteto-mode into this chat when its text is missing. Use when the user says "ensure poteto", alone or beside other skills, or asks for poteto-mode "if it is not already in context".
 argument-hint: "[task to run in poteto-mode]"
 ---
 
@@ -56,4 +56,6 @@ Say "Poteto-mode loaded from pstack <version>."
 
 ## 4. Carry on
 
-Do the task that came with the request, in poteto-mode. With no task, stop here.
+When the request names other skills too, read each one's `SKILL.md` before you start, and follow it beside poteto-mode: an app may load only one of them by itself. Each named skill decides its own steps, and where the user picks between options. Poteto-mode decides how code is written and checked. Its rule against waiting for the user leaves those picks with the user.
+
+Do the task that came with the request, in poteto-mode. With no task and no other skill named, stop here.
