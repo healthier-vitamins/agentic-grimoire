@@ -1,7 +1,7 @@
 ---
 name: prune
 description: Find what a finished build left behind, show it with evidence, and remove only what you approve. Use only when the user names the prune skill, not a command such as git fetch --prune.
-argument-hint: "[setup | repo <path> | server <host>]  (default: what this chat built)"
+argument-hint: "[setup | repo PATH | server HOST]  (default: what this chat built)"
 ---
 
 # Prune

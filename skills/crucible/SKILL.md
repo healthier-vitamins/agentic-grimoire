@@ -1,7 +1,7 @@
 ---
 name: crucible
 description: Crucible, one planner chat that runs the work for the user. It loops on a problem nobody knows how to solve (prototype, evaluate, search the web) until it is solved, or plans and coordinates several Claude Code sessions and reports back. Use only when the user names crucible.
-argument-hint: "<problem or goal> [until <ending>] | sessions <work to coordinate> | status | postmortem | resume <run folder>"
+argument-hint: "PROBLEM OR GOAL [until ENDING] | sessions WORK TO COORDINATE | status | postmortem | resume RUN FOLDER"
 ---
 
 Crucible has two uses, and one run can combine them.
