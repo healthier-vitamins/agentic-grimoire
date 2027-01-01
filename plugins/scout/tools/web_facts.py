@@ -57,7 +57,8 @@ queries and item ids hashed and URLs cut to scheme, host and path; the weekly re
 (web-weekly-review) sums them.
 A page your own search found that Crawl4AI cannot read (a Neko-only site such as TripAdvisor, a
 block page, an empty page) is opened in Neko (scout's neko/read-page.mjs), in a private window
-with none of the owner's accounts. Every hit on a Neko-only site that was still not read comes
+with none of the owner's accounts, and scrolled to the end. Shops, booking, map and review sites
+(SCROLLED_SITES) go there first, with Crawl4AI as the spare. Every hit on a Neko-only site that was still not read comes
 back in "neko_only" for an agent to open in Neko itself.
 The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints'), and passes
 a higher --pages when that query's top hit must be among the pages read.
@@ -117,6 +118,10 @@ PDF_MAX_BYTES = 50 * 1024 * 1024
 PDF_TIMEOUT_SECONDS = 60
 NOT_A_PDF = "the address did not send a PDF"
 NOT_PUBLIC = "not a public web address"
+READ_WITHOUT_SCROLLING = (
+    "[Neko could not open this page, so it was read without scrolling: "
+    "prices, ratings or reviews may be missing from the text below.]"
+)
 # The sites that carry copies of arXiv papers, with the paper's number: 2210.03629 or hep-th/9901001
 ARXIV_PAPER = re.compile(
     r"^https?://(?:(?:[\w-]+\.)*(?:arxiv|alphaxiv|ar5iv)\.org/(?:abs|pdf|html|overview)"
@@ -126,6 +131,17 @@ ARXIV_PAPER = re.compile(
 )
 ARXIV_STUB_CHARS = (
     2_000  # a paper sent in as a PDF has a web page with only a licence line
+)
+# Shops, booking, map and review sites: prices and reviews load on scroll, so a plain reader gets a
+# page that looks whole without them. By name, since most run one site per country (amazon.co.jp).
+SCROLLED_SITES = {
+    "agoda", "airbnb", "aliexpress", "amazon", "booking", "carousell", "ebay", "etsy",
+    "expedia", "getyourguide", "hotels", "kkday", "klook", "lazada", "opentable", "qoo10",
+    "shopee", "taobao", "tripadvisor", "trip", "trustpilot", "viator", "walmart", "yelp",
+}  # fmt: skip
+MAP_ADDRESS = re.compile(
+    r"^https?://(?:(?:www\.)?google\.[a-z.]+/maps|maps\.google\.|maps\.app\.goo\.gl/)",
+    re.IGNORECASE,
 )
 GATE_CACHED = "Served from the web cache"
 GATE_BUSY = "The web gate is at its pace limit"
@@ -153,7 +169,7 @@ NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
 GOOGLE_HELPER = SCOUT_ROOT / "neko" / "google-search.mjs"
 GOOGLE_TIMEOUT_SECONDS = 45
 PAGE_HELPER = SCOUT_ROOT / "neko" / "read-page.mjs"
-PAGE_TIMEOUT_SECONDS = 60  # up to 25 s for the page, then a PDF downloads
+PAGE_TIMEOUT_SECONDS = 60  # up to 25 s for the page, then 15 s of scrolling or a PDF
 CLAUDE_SEARCH_MODEL = "haiku"  # it only runs the tool; the search itself is the same
 NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
@@ -1128,7 +1144,16 @@ def _opened_reply(opened, reply):
 
 def read_page(url):
     """(page text, None), or (None, why it was skipped). Crawl4AI reads a page and a PDF is
-    downloaded; what they cannot open is tried once more in Neko, signed out."""
+    downloaded; what they cannot open is tried once more in Neko, signed out. A page that loads
+    on scroll goes to Neko first, and its text says so when only a plain reader could open it."""
+    if _loads_on_scroll(url):
+        text, neko_reason = _read_in_neko(url)
+        if text is not None or neko_reason == NOT_PUBLIC:
+            return text, neko_reason
+        text, reason = _read_without_neko(url)
+        if text is not None:
+            return f"{READ_WITHOUT_SCROLLING}\n\n{text}", None
+        return None, f"{reason}; in Neko: {neko_reason}"
     text, reason = _read_without_neko(url)
     if text is not None or reason == NOT_PUBLIC:
         return text, reason
@@ -1136,6 +1161,18 @@ def read_page(url):
     if text is not None:
         return text, None
     return None, f"{reason}; in Neko: {neko_reason}"
+
+
+def _loads_on_scroll(url):
+    """Whether this page is known to hold back prices, reviews or listings until it is scrolled.
+
+    >>> [_loads_on_scroll(f"https://{page}") for page in ("www.amazon.co.jp/dp/1", "www.google.com/maps/place/Luma")]
+    [True, True]
+    >>> [_loads_on_scroll(f"https://{page}") for page in ("amazon.example.com/", "www.google.com/search?q=maps")]
+    [False, False]
+    """
+    site_name = web_gate._site_of(url).split(".")[0]
+    return site_name in SCROLLED_SITES or bool(MAP_ADDRESS.match(url))
 
 
 def _read_without_neko(url):

@@ -44,7 +44,7 @@ For deep research (a literature review, a comparison of many options, any task w
 Read your own links first, and open the others only for a fact yours left out.
 
 1. **Crawl4AI MCP** (`mcp__crawl4ai__*`), a local Docker server at `localhost:11235`. It is the fastest, lightest option, so use it for every plain read. Use the `md` tool with `f: "fit"`. If `fit` returns empty or near-empty text, retry the same URL with `f: "raw"`: `fit`'s cleanup sometimes deletes a page's whole content, and `raw` keeps everything. Never use `f: "llm"`: it drops content in Crawl4AI 0.9.5.
-2. **Neko browser MCP** (`mcp__neko-browser__*`), patchright-mcp driving a real headful Google Chrome in the `neko` Docker container, which the user can watch live. Use it when the page needs clicks, forms, logged-in state, or JavaScript that Crawl4AI can't render, or when Crawl4AI is blocked. It is the first choice for interactive sites such as Google Maps, where Crawl4AI gets nothing.
+2. **Neko browser MCP** (`mcp__neko-browser__*`), patchright-mcp driving a real headful Google Chrome in the `neko` Docker container, which the user can watch live. Use it when the page needs clicks, forms, logged-in state, or JavaScript that Crawl4AI can't render, or when Crawl4AI is blocked. It is the first choice for maps, shops, booking and review sites: their prices and reviews load on scroll, so Crawl4AI returns a page that looks whole without them. Scroll to the ratings section and wait for the review text before you read it.
 3. **TinyFish fetch** (`mcp__claude_ai_TinyFish__fetch_content`), free and remote. Use it when Neko is unavailable, and for public pages only: the URL is sent to a third party.
 4. **Built-in WebFetch**: the last resort for your own links.
 
