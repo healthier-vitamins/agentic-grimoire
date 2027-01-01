@@ -1,7 +1,7 @@
 ---
 name: charrette
 description: Run a design charrette on a goal, problem or plan. Frame the problem, go wide on concepts, converge on one approach and a scoped feature set, and write a brief that /sketchbook can draft from. Use when the user asks for a charrette.
-argument-hint: "<goal | problem | path to a plan> [--auto]"
+argument-hint: "[goal | problem | path to a plan] [--auto]"
 ---
 
 Goal: take a goal, a pain or a draft plan and leave with one agreed **problem statement**, one chosen **approach** that fits the **appetite**, a **feature set** cut to scope, and a **brief** that `/sketchbook` drafts from without asking again.
