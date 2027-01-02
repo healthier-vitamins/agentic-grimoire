@@ -178,12 +178,14 @@ async function readPage(browser, browserContextId) {
   };
 
   let refusedHost = null;
-  browser.on("Fetch.requestPaused", async ({ requestId, request }) => {
+  browser.on("Fetch.requestPaused", async ({ requestId, request, frameId }) => {
     if (await isPublicPage(request.url)) return send("Fetch.continueRequest", { requestId }).catch(() => {}); // the page moved on
-    refusedHost = new URL(request.url).host;
+    // An ad whose address is dead or private loses only its own frame. A page's id is its main frame's.
+    if (frameId === targetId) refusedHost = new URL(request.url).host;
     return send("Fetch.failRequest", { requestId, errorReason: "AddressUnreachable" }).catch(() => {});
   });
-  // The name may answer Chrome with another address than it gave the check above.
+  // The name may answer Chrome with another address than it gave the check above. In a frame too this
+  // ends the read: a page can copy text out of a frame that shares its name.
   browser.on("Network.responseReceived", ({ type, response }) => {
     if (type === "Document" && response.remoteIPAddress && !isPublicAddress(response.remoteIPAddress))
       refusedHost = new URL(response.url).host;

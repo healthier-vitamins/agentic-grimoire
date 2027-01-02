@@ -49,7 +49,7 @@ read at once, so each search brings what the others missed:
 - the top page that only Claude found, read by Claude's WebFetch (through the gate).
 A page that Codex or Claude cannot open goes to Neko. Then the answer
 model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
-pages only. Haiku never gets an item with "native": false, one with an email address or a
+pages and the search snippets: a fact whose url is not in "found_by" is known only from a snippet. Haiku never gets an item with "native": false, one with an email address or a
 phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
     {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
@@ -1036,9 +1036,11 @@ def search(query):
             "url": hit["url"],
             "snippet": hit.get("content", "")[:300],
         }
-        for hit in results[:HITS_PER_QUERY]
+        for hit in results
+        # An engine can send an address with no site, such as "http:///url?..."
+        if not web_gate._is_malformed(hit["url"])
     ]
-    return hits, None
+    return hits[:HITS_PER_QUERY], None
 
 
 def read_in_pipelines(results, ask, wanted):
