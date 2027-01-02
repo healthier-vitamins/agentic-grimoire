@@ -430,7 +430,9 @@ def test_a_native_search_does_not_wait_on_the_callers_open_stdin():
             caller.stdin.close()
 
 
-def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
+def test_a_page_neko_and_crawl4ai_cannot_open_goes_to_the_search_that_found_it(
+    run, monkeypatch
+):
     pages_seen = {}
     monkeypatch.setattr(
         web_facts,
@@ -438,10 +440,16 @@ def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
         lambda ask, results, pages, stay_local: pages_seen.update(pages) or {},
     )
     run(item={**ITEM, "queries": ["luma review"]})
-    assert pages_seen["https://www.luma.example/guide?utm_source=x"].startswith(
-        "page text"
-    )
+    assert all(text.startswith("page text") for text in pages_seen.values())
+    assert "https://claude.example/n" in pages_seen
+    monkeypatch.setattr(web_facts, "read_page", lambda url: (None, "empty page"))
+    pages_seen.clear()
+    report, _ = run(item={**ITEM, "queries": ["luma review"]})
     assert pages_seen["https://claude.example/n"] == "claude notes"
+    assert {
+        "url": "https://www.luma.example/guide?utm_source=x",
+        "reason": "empty page",
+    } in report["skipped"]
     pages_seen.clear()
     run(
         item={**ITEM, "queries": ["luma complaints"]},
@@ -449,6 +457,22 @@ def test_each_page_is_read_by_the_search_that_found_it(run, monkeypatch):
         claude=lambda q: [],
     )
     assert pages_seen == {"https://codex.example/c": "codex notes"}
+
+
+def test_pages_open_together_and_a_later_one_replaces_a_failure(monkeypatch):
+    both_open = threading.Barrier(2, timeout=5)
+
+    def read_page(url):
+        if url != "c":
+            both_open.wait()
+        return (None, "empty page") if url == "a" else (f"text of {url}", None)
+
+    monkeypatch.setattr(web_facts, "read_page", read_page)
+    results = [{"url": url, "found_by": ["yours"]} for url in "abcd"]
+    assert web_facts.read_first_pages(results, "how", wanted=2) == (
+        {"b": "text of b", "c": "text of c"},
+        [{"url": "a", "reason": "empty page"}],
+    )
 
 
 def test_a_private_question_is_never_sent_to_codex_or_claude(run):
@@ -766,15 +790,19 @@ def test_a_pdf_is_downloaded_and_a_page_that_only_looks_like_one_is_crawled(page
     ]
 
 
-def test_a_page_the_plain_readers_cannot_open_is_read_in_neko(pages, monkeypatch):
-    web, _, _ = pages
+def test_neko_reads_every_page_first_and_both_reasons_show_when_nothing_can(
+    pages, monkeypatch
+):
+    web, _, fetched = pages
     web["https://a.example/empty"] = ""
     text, reason = web_facts.read_page("https://a.example/empty")
     assert text is None
     assert reason.startswith("empty page; in Neko: ") and "could not connect" in reason
+    fetched.clear()
     monkeypatch.setattr(web_facts, "_run_page_helper", lambda url: f"neko read {url}")
     for address in ("https://a.example/empty", "https://a.example/refused.pdf"):
         assert web_facts.read_page(address) == (f"neko read {address}", None)
+    assert fetched == []
 
 
 def test_a_shop_page_is_read_in_neko_and_says_so_when_only_crawl4ai_could(

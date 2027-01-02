@@ -580,7 +580,11 @@ console.log(JSON.stringify({ detached, seen: browser.seen }));
 def test_the_connector_survives_a_target_without_a_profile(scout, tmp_path):
     """An `npx` that runs a stand-in patchright-core, so bin/neko-mcp itself is under test."""
     plugin = tmp_path / "a folder" / "scout"  # NODE_OPTIONS splits on unquoted spaces
-    for part in ("bin/neko-mcp", "neko/skip-targets-without-profile.cjs"):
+    parts = ["bin/neko-mcp"] + [
+        f"neko/{name}.cjs"
+        for name in ("skip-targets-without-profile", "act-at-human-pace", "human-pace")
+    ]
+    for part in parts:
         (plugin / part).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(scout.ROOT / part, plugin / part)
     browser = (
@@ -602,6 +606,82 @@ def test_the_connector_survives_a_target_without_a_profile(scout, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == {"detached": ["b"], "seen": ["page"]}
+
+
+# Stands in for patchright-core's client: each class notes what reaches the browser, and when.
+STAND_IN_CLIENT = {
+    "frame.js": """
+const note = (...event) => global.events.push([Date.now(), ...event]);
+class Frame {
+  constructor(type) { this.type_ = type; this.keyboard = new (require("./input.js").Keyboard)(); }
+  page() { return { keyboard: this.keyboard }; }
+  async getAttribute() { return this.type_; }
+  async focus() { note("focus"); }
+  async click(selector, options) { note("click", options.delay > 0); }
+  async dblclick() {} async hover() {} async tap() {} async check() {} async uncheck() {}
+  async selectOption() {} async press() {} async dragAndDrop() {} async type() {}
+  async fill(selector, value) { note("fill", value); }
+}
+module.exports = { Frame };
+""",
+    "input.js": """
+const note = (...event) => global.events.push([Date.now(), ...event]);
+class Keyboard {
+  async type(text) { note("key", text); }
+  async press(key) { note("press", key); }
+  async insertText(text) { note("paste", text.length); }
+}
+class Mouse { async wheel(x, y) { note("wheel", y); if (global.pageMovesOn) throw new Error("closed"); } }
+module.exports = { Keyboard, Mouse };
+""",
+}
+DRIVE_THE_STAND_IN = """
+const { Frame } = require(process.argv[2] + "/frame.js");
+const { Mouse } = require(process.argv[2] + "/input.js");
+async function eventsOf(action) {
+  global.events = [];
+  const started = Date.now();
+  await action();
+  return { events: global.events.map(([at, ...event]) => event), first: (global.events[0]?.[0] ?? 0) - started, took: Date.now() - started };
+}
+(async () => {
+  const text = new Frame("text");
+  const click = await eventsOf(() => text.click("#a"));
+  const typed = await eventsOf(() => text.fill("#a", "tide"));
+  const date = await eventsOf(() => new Frame("date").fill("#a", "2027-01-02"));
+  const pasted = await eventsOf(() => text.fill("#a", "z".repeat(201)));
+  const wheel = await eventsOf(() => new Mouse().wheel(0, -360));
+  global.pageMovesOn = true;
+  await new Mouse().wheel(0, 120);
+  console.log(JSON.stringify({ click, typed, date, pasted, wheel }));
+})();
+"""
+
+
+def test_the_connector_clicks_types_and_scrolls_at_a_persons_speed(scout, tmp_path):
+    client = tmp_path / "patchright-core" / "lib" / "client"
+    client.mkdir(parents=True)
+    for name, source in STAND_IN_CLIENT.items():
+        (client / name).write_text(source)
+    script = tmp_path / "drive.js"
+    script.write_text(DRIVE_THE_STAND_IN)
+    pace = scout.ROOT / "neko" / "act-at-human-pace.cjs"
+    result = subprocess.run(
+        ["node", "--require", pace, script, client],
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    did = json.loads(result.stdout)
+    assert did["click"]["events"] == [["click", True]]
+    assert did["click"]["first"] >= 290  # a person sees the button before pressing it
+    assert did["typed"]["events"] == [["fill", ""], *(["key", key] for key in "tide")]
+    assert did["typed"]["took"] >= 4 * 70
+    assert did["date"]["events"] == [["fill", "2027-01-02"]]
+    assert did["pasted"]["events"] == [["fill", "z" * 201]]
+    assert did["wheel"]["events"] == [["wheel", -120]] * 3
+    assert did["wheel"]["took"] >= 800
 
 
 @pytest.mark.parametrize(

@@ -40,9 +40,11 @@ many pages it found, then one row per page naming the searches that listed it an
 links only Codex found. Each page costs about 40k Codex tokens and 10 s.
 
 ITEMS mode then reads the top N URLs of the merged list (N=2 by default): first the pages that
-more than one search found, then each rank across queries and searches in turn. Each page is read by the search that found it: the local
-Crawl4AI (through the gate) for pages your own search found, Codex for the rest it found, and
-Claude's WebFetch (through the gate) for pages only Claude found. Then the answer
+more than one search found, then each rank across queries and searches in turn. The N pages are
+read at once, each in Neko (scout's neko/read-page.mjs): a private window with none of the owner's
+accounts, scrolled to the end at a person's pace, up to about 90 s a page. The gate still gives
+each site one page at a time. A page Neko cannot open goes to Crawl4AI, then, when only Codex or
+Claude found it, to Codex or to Claude's WebFetch (through the gate). Then the answer
 model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
 pages only. Haiku never gets an item with "native": false, one with an email address or a
 phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
@@ -55,15 +57,12 @@ read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON l
 Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
 queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
 (web-weekly-review) sums them.
-A page your own search found that Crawl4AI cannot read (a Neko-only site such as TripAdvisor, a
-block page, an empty page) is opened in Neko (scout's neko/read-page.mjs), in a private window
-with none of the owner's accounts, and scrolled to the end. Shops, booking, map and review sites
-(SCROLLED_SITES) go there first, with Crawl4AI as the spare. Every hit on a Neko-only site that was still not read comes
-back in "neko_only" for an agent to open in Neko itself.
+Every hit on a Neko-only site (such as TripAdvisor) that was still not read comes back in
+"neko_only" for an agent to open in Neko itself.
 The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints'), and passes
 a higher --pages when that query's top hit must be among the pages read.
-A PDF is downloaded and turned into text with pdftotext (the poppler package); an arXiv PDF is
-read from the paper's web page first. A page that is one of several copies of an arXiv paper
+A PDF is turned into text with pdftotext (the poppler package). When Neko cannot open one, it is
+downloaded, and an arXiv PDF is read from the paper's web page first. A page that is one of several copies of an arXiv paper
 (arXiv, alphaXiv, Hugging Face, ar5iv) counts once, by its arXiv number.
 When Codex reports a usage limit, it is left alone for an hour. A search that failed, or fell
 back from Google to SearXNG, is listed as "degraded" in the web log, and one desktop notice goes
@@ -169,7 +168,7 @@ NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
 GOOGLE_HELPER = SCOUT_ROOT / "neko" / "google-search.mjs"
 GOOGLE_TIMEOUT_SECONDS = 45
 PAGE_HELPER = SCOUT_ROOT / "neko" / "read-page.mjs"
-PAGE_TIMEOUT_SECONDS = 60  # up to 25 s for the page, then 15 s of scrolling or a PDF
+PAGE_TIMEOUT_SECONDS = 120  # up to 25 s for the page, then 70 s of scrolling or a PDF
 CLAUDE_SEARCH_MODEL = "haiku"  # it only runs the tool; the search itself is the same
 NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
@@ -391,15 +390,7 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     discovery = discover(item, native_off, live)
     results = discovery["results"]
     neko_sites = set(web_gate._neko_sites())
-    pages, skipped = {}, []
-    for result in results:
-        if len(pages) == pages_per_item:
-            break
-        text, reason = read_result(result, item["ask"])
-        if text is None:
-            skipped.append({"url": result["url"], "reason": reason})
-            continue
-        pages[result["url"]] = text[:PAGE_CHARS]
+    pages, skipped = read_first_pages(results, item["ask"], pages_per_item)
     neko_only = []
     for result in results:
         if result["url"] in pages:
@@ -1042,13 +1033,34 @@ def search(query):
     return hits, None
 
 
+def read_first_pages(results, ask, wanted):
+    """The first `wanted` results that can be read, as ({url: text}, [{"url", "reason"} skipped]).
+    They are read at once, like tabs opened together; a later result stands in for each one that fails.
+    """
+    pages, skipped = {}, []
+    waiting = list(results)
+    while waiting and len(pages) < wanted:
+        missing = wanted - len(pages)
+        batch, waiting = waiting[:missing], waiting[missing:]
+        with ThreadPoolExecutor(len(batch)) as pool:
+            reads = list(pool.map(lambda result: read_result(result, ask), batch))
+        for result, (text, reason) in zip(batch, reads, strict=True):
+            if text is None:
+                skipped.append({"url": result["url"], "reason": reason})
+            else:
+                pages[result["url"]] = text[:PAGE_CHARS]
+    return pages, skipped
+
+
 def read_result(result, ask):
-    """(page text or notes, None), or (None, why it was skipped). A page goes to the search that
-    found it: read_page reads what your own search found, Codex and Claude read their own links."""
-    if LOCAL in result["found_by"]:
-        return read_page(result["url"])
+    """(page text or notes, None), or (None, why it was skipped). A page that read_page cannot open,
+    and that only Codex or Claude found, goes to the one that found it."""
+    text, reason = read_page(result["url"])
+    if text is not None or reason == NOT_PUBLIC or LOCAL in result["found_by"]:
+        return text, reason
     finder = "codex" if "codex" in result["found_by"] else "claude"
-    return read_natively(finder, result["url"], ask)
+    notes, native_reason = read_natively(finder, result["url"], ask)
+    return notes, native_reason and f"{reason}; {native_reason}"
 
 
 def read_natively(name, url, ask):
@@ -1143,24 +1155,18 @@ def _opened_reply(opened, reply):
 
 
 def read_page(url):
-    """(page text, None), or (None, why it was skipped). Crawl4AI reads a page and a PDF is
-    downloaded; what they cannot open is tried once more in Neko, signed out. A page that loads
-    on scroll goes to Neko first, and its text says so when only a plain reader could open it."""
-    if _loads_on_scroll(url):
-        text, neko_reason = _read_in_neko(url)
-        if text is not None or neko_reason == NOT_PUBLIC:
-            return text, neko_reason
-        text, reason = _read_without_neko(url)
-        if text is not None:
-            return f"{READ_WITHOUT_SCROLLING}\n\n{text}", None
-        return None, f"{reason}; in Neko: {neko_reason}"
-    text, reason = _read_without_neko(url)
-    if text is not None or reason == NOT_PUBLIC:
-        return text, reason
+    """(page text, None), or (None, why it was skipped). Neko reads every page, signed out. What it
+    cannot open goes to Crawl4AI, or is downloaded when it is a PDF; the text of a page that loads
+    on scroll then says what may be missing."""
     text, neko_reason = _read_in_neko(url)
-    if text is not None:
-        return text, None
-    return None, f"{reason}; in Neko: {neko_reason}"
+    if text is not None or neko_reason == NOT_PUBLIC:
+        return text, neko_reason
+    text, reason = _read_without_neko(url)
+    if text is None:
+        return None, f"{reason}; in Neko: {neko_reason}"
+    if _loads_on_scroll(url):
+        return f"{READ_WITHOUT_SCROLLING}\n\n{text}", None
+    return text, None
 
 
 def _loads_on_scroll(url):

@@ -191,11 +191,11 @@ def test_each_goto_in_run_code_is_paced_and_logged(tmp_path):
     )
     admitted = [datetime.fromisoformat(line["ts"]) for line in lines]
     log_gaps = [(b - a).total_seconds() for a, b in itertools.pairwise(admitted)]
-    assert all(4.0 <= gap <= 9.0 for gap in log_gaps), (
+    assert all(6.0 <= gap <= 15.0 for gap in log_gaps), (
         f"gate admitted at gaps {log_gaps}"
     )
-    # Load times jitter each gap; the whole run still spans two 4 s gaps, less one load.
-    assert sum(script_gaps) >= 7, f"pages loaded at gaps {script_gaps}"
+    # Load times jitter each gap; the whole run still spans two 6 s gaps, less one load.
+    assert sum(script_gaps) >= 11, f"pages loaded at gaps {script_gaps}"
 
 
 @needs_live_neko

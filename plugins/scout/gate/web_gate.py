@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Web gate: keep every web call from this machine at a power user's pace, reuse fresh
+"""Web gate: keep every web call from this machine at one person's pace, reuse fresh
 copies of pages, and rest any site that starts blocking.
 
 Scout's hooks (hooks/hooks.json, hooks/codex-hooks.json) run it twice per web call:
@@ -70,17 +70,18 @@ NEKO_SITES_FILE = Path.home() / ".config" / "web-gate" / "neko-sites.txt"
 LEARNED_SITE_DAYS = 14
 LEARNED_ON = re.compile(r"# learned (\d{4}-\d\d-\d\d)")
 
-# The pace of a fast, multitasking power user, the same in every session.
+# The pace of one person with a few tabs open, the same in every session: several sites may load at
+# once, but each site sees one page at a time.
 SEARCH_GAP_SECONDS = (6.0, 10.0)
 SEARCH_IN_FLIGHT = 2
 SEARCH_BURST = 30
 SEARCH_REFILL_SECONDS = 20.0  # at most 180 searches an hour after the burst
-SITE_GAP_SECONDS = (4.0, 8.0)
-SITE_IN_FLIGHT = 2
+SITE_GAP_SECONDS = (6.0, 14.0)
+SITE_IN_FLIGHT = 1
 ALL_READS_GAP_SECONDS = (2.0, 2.0)
-ALL_READS_IN_FLIGHT = 6
+ALL_READS_IN_FLIGHT = 4
 MAX_WAIT_SECONDS = 60
-STALE_SLOT_SECONDS = 120
+STALE_SLOT_SECONDS = 150  # longer than web-facts' slowest page read in Neko
 
 COOLDOWN_FIRST_MINUTES = 15
 COOLDOWN_MAX_MINUTES = 240
