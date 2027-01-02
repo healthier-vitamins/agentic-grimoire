@@ -57,6 +57,7 @@ HITS = {
     },
 }
 ITEM = {"id": "luma", "queries": QUERIES, "ask": "how is it"}
+EXTRACT_ANSWER = web_facts.extract_answer  # the run fixture replaces it
 
 
 def test_the_google_helper_gets_the_result_count_through_the_link_it_was_loaded_by(
@@ -113,7 +114,7 @@ def run(monkeypatch, tmp_path):
     monkeypatch.setattr(
         web_facts,
         "extract_answer",
-        lambda ask, results, pages, stay_local: {"answer": "ok"},
+        lambda ask, pages, stay_local: {"answer": "ok"},
     )
     monkeypatch.setattr(web_facts, "native_unavailable", lambda name: None)
 
@@ -533,51 +534,42 @@ def test_with_no_text_read_the_answer_says_so(monkeypatch):
         raise AssertionError("there is nothing to ask the model about")
 
     monkeypatch.setattr(web_facts.answer_model, "ask_model", model)
-    extract = web_facts.extract_answer("how is it", [], {})
+    extract = web_facts.extract_answer("how is it", {})
     assert extract["answer"].startswith("Nothing could be read")
     assert extract["found"] is False and extract["facts"] == []
 
 
-def test_a_query_without_hits_leaves_the_other_snippets_to_answer_from(monkeypatch):
+def test_only_pages_that_were_read_count_as_evidence(run, monkeypatch):
+    """A search preview is a lead: the model never sees it, and cannot cite its page."""
     asked = []
-    monkeypatch.setattr(
-        web_facts.answer_model,
-        "pick_model",
-        lambda choice, stay_local: "gemma4:12b",
-    )
-    monkeypatch.setattr(
-        web_facts.answer_model,
-        "ask_model",
-        lambda model, instructions, text, as_json: asked.append(text) or "{}",
-    )
-    hit = {"title": "Luma", "url": "https://luma.example/", "snippet": "Opens at 8."}
-    nothing = web_facts.extract_answer("how is it", [{"hits": []}], {})
-    assert nothing["answer"].startswith("Nothing could be read") and not asked
-    web_facts.extract_answer("how is it", [{"hits": []}, {"hits": [hit]}], {})
-    assert "Opens at 8." in asked[0]
-
-
-def test_claudes_summary_reaches_the_answering_model(monkeypatch):
-    text = (
-        'Web search results for query: "luma"\n\n'
-        'Links: [{"title":"Luma","url":"https://luma.example/"}]\n\n'
-        "Luma opens at 8.\n\nREMINDER: You MUST include the sources"
-    )
-    block = {"type": "tool_result", "content": text}
-    stream = json.dumps({"type": "user", "message": {"content": [block]}})
-    hits = web_facts.parse_claude_stream(stream)
-    assert hits[0]["summary"] == "Luma opens at 8."
-    asked = []
+    facts = [
+        {"fact": "opens at 8", "url": "https://luma.example/guide"},
+        {"fact": "opens at 9", "url": "https://local.example/a"},
+    ]
 
     def model(model, instructions, text, as_json):
         asked.append(text)
-        return "{}"
+        return json.dumps({"answer": "At 8.", "facts": facts, "gaps": ["closing time"]})
 
     monkeypatch.setattr(web_facts.answer_model, "pick_model", lambda *_: "gemma4:12b")
     monkeypatch.setattr(web_facts.answer_model, "ask_model", model)
-    results, _ = web_facts.merge_hits({"claude": {"q": hits}}, ["q"])
-    web_facts.extract_answer("when does it open", results, {})
-    assert "Luma opens at 8." in asked[0]
+    report, _ = run(
+        extract_answer=EXTRACT_ANSWER,
+        read_page=lambda url: (
+            ("Opens at 8. " * 20, None) if "guide" in url else (None, "empty page")
+        ),
+    )
+    assert "local snippet" not in asked[0] and "bad" not in asked[0]
+    assert report["extract"]["facts"] == facts[:1]
+    assert report["extract"]["unsupported"] == facts[1:]
+    assert report["extract"]["gaps"] == ["closing time"]
+    assert {"url": "https://gripes.example/k", "preview": "bad"} in report["leads"]
+
+
+def test_an_unknown_source_of_terms_ends_the_run_before_any_search():
+    item = {"id": "luma", "queries": ["luma"], "ask": "how", "from": ["memmory"]}
+    with pytest.raises(SystemExit, match='"from" is one of'):
+        web_facts.with_clean_text(item)
 
 
 @pytest.mark.parametrize(
@@ -610,7 +602,7 @@ def test_years_are_not_a_phone_number(query, is_private):
 def test_what_must_stay_local_is_kept_from_claude_haiku(run, item, native_off, reason):
     asked = []
 
-    def extract(ask, results, pages, stay_local):
+    def extract(ask, pages, stay_local):
         asked.append(stay_local)
         return {}
 
@@ -623,7 +615,7 @@ def test_a_model_that_cannot_answer_leaves_the_pages_and_says_why(monkeypatch):
         raise web_facts.answer_model.ModelError("Ollama is not running")
 
     monkeypatch.setattr(web_facts.answer_model, "pick_model", none_there)
-    extract = web_facts.extract_answer("how is it", [], {"https://a.example": "text"})
+    extract = web_facts.extract_answer("how is it", {"https://a.example": "text"})
     assert extract["answer"] is None and extract["error"] == "Ollama is not running"
 
 
@@ -648,8 +640,13 @@ def test_haikus_fenced_reply_is_read_and_named(monkeypatch):
     reply = '```json\n{"answer": "At 8.", "found": true}\n```'
     monkeypatch.setattr(models, "pick_model", lambda *_: "haiku")
     monkeypatch.setattr(models, "ask_model", lambda *_, **__: reply)
-    extract = web_facts.extract_answer("when", [], {"https://a.example": "text"})
-    assert extract == {"answer": "At 8.", "found": True, "answered_by": "haiku"}
+    extract = web_facts.extract_answer("when", {"https://a.example": "text"})
+    assert extract == {
+        "answer": "At 8.",
+        "found": True,
+        "facts": [],
+        "answered_by": "haiku",
+    }
 
 
 @pytest.mark.parametrize("url", ["about:blank", "http://127.0.0.1/x", ""])

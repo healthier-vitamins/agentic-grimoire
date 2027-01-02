@@ -288,18 +288,30 @@ def describe_run_line(record):
     if event == "Item":
         return f"ITEM     {record['item']}: {record['ask']}"
     if event == "StepNote":
-        return f"NOTE     {record['note']}"
+        source = record["terms_from"]
+        return (
+            f"NOTE     {record['note']}{f' (terms from: {source})' if source else ''}"
+        )
     if event == "PipelineStopped":
         return f"STOP     {record['pipeline']}{_because(record['why'])}"
     if event == "Answer":
         outcome = f"found {record['found']}, {record['facts']} facts from {record['from_pages']} pages"
-        return f"ANSWER   {record['model'] or 'no model'}: {outcome}{_because(record['error'])}"
+        head = f"ANSWER   {record['model'] or 'no model'}: {outcome}{_because(record['error'])}"
+        details = [f"gap: {gap}" for gap in record["gaps"]]
+        if record["unsupported"]:
+            details.append(
+                f"{record['unsupported']} facts set aside: credited to a page that was not read"
+            )
+        return _with_details(head, details)
     if event == "Search":
         head = (
             f"SEARCH   {record['search']}: {record['query']}  [{record['status']}, by "
             f"{record['answered_by']}, {record['took_s']}s]{_because(record['reason'])}"
         )
-        why = f"chosen because: {record['why'] or 'no reason given'}"
+        why = (
+            f"chosen because: {record['why'] or 'no reason given'}"
+            f" (terms from: {record['terms_from'] or 'not said'})"
+        )
         found = [f"#{rank} {url}" for rank, url in enumerate(record["hits"], 1)]
         return _with_details(head, [why, *_describe_attempts(record), *found])
     if event == "Read":

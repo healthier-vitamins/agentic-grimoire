@@ -3,7 +3,7 @@
 which search finds what.
 
 Usage: web-facts ITEMS.json OUT_DIR [--pages N] [--no-compare] [--live]
-       web-facts --compare "QUERY" ["QUERY" ...] [--why "TEXT"] [--no-compare] [--live]
+       web-facts --compare "QUERY" ["QUERY" ...] [--why "TEXT"] [--from SOURCE] [--no-compare] [--live]
        web-facts --codex-read "QUESTION" URL [URL ...]
 
 --no-compare (or --no-native) keeps every query off the Claude and Codex searches; so does
@@ -14,7 +14,9 @@ ITEMS.json is a list like
     [{"id": "luma", "queries": ["Cafe Luma review", "\"Cafe Luma\" review complaints"],
       "ask": "What to order, what it costs, and any complaints"}]
 "why" on an item is a list with one reason per query, or one reason for all of them; --why does the
-same for --compare. It goes in the log, for a post-mortem.
+same for --compare. "from" (--from) works the same way and says where the query's terms came from:
+"question" (the user's words), "memory" (what the model already knew) or "page" (a page read before).
+Both go in the log, for a post-mortem.
 An item may add "native": false to keep its queries off the Claude and Codex searches.
 
 Discovery runs three searches at once for every query:
@@ -51,11 +53,13 @@ read at once, so each search brings what the others missed:
 - the top page that only Claude found, read by Claude's WebFetch (through the gate).
 A page that Codex or Claude cannot open goes to Neko. Then the answer
 model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
-pages and the search snippets: a fact whose url is not in "found_by" is known only from a snippet. Haiku never gets an item with "native": false, one with an email address or a
+pages alone. A search preview is never evidence: previews of pages nobody read come back as "leads", and
+a fact the model credits to a page that was not read as "unsupported". "gaps" lists what the pages leave
+open, for the next round of searches. Haiku never gets an item with "native": false, one with an email address or a
 phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
     {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
-     "found_by": {"https://...": ["yours", "codex"]}, "read_by": {"https://...": "neko"},
+     "gaps": ["..."], "leads": [{"url": "...", "preview": "..."}], "found_by": {"https://...": ["yours", "codex"]}, "read_by": {"https://...": "neko"},
      "neko_only": ["https://www.tripadvisor.com/..."],
      "discovery": {"providers": {"yours": "ok", "claude": "ok", "codex": "failed"},
                    "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
@@ -120,7 +124,7 @@ SEARXNG_URL = "http://localhost:8888/search"
 CRAWL4AI_URL = "http://localhost:11235/md"
 CRAWL4AI_ENV_FILE = Path.home() / ".config" / "crawl4ai" / ".llm.env"
 HITS_PER_QUERY = 5
-PAGE_CHARS = 12_000  # two pages plus snippets stay inside the model's 16K context
+PAGE_CHARS = 12_000  # two pages plus notes stay inside the model's 16K context
 MIN_PAGE_CHARS = 200  # below this, Crawl4AI's "fit" cleanup likely ate the page
 BUSY_RETRY_SECONDS = 15
 PDF_ADDRESS = re.compile(r"\.pdf$|/e?pdf(/|$)", re.IGNORECASE)  # tested on the path
@@ -202,6 +206,9 @@ USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
 USAGE_LIMIT_PAUSE_SECONDS = 3600
 DEGRADED_RUNS_BEFORE_NOTICE = 3
 SUMMARY_CHARS = 3_000
+LEADS_SHOWN = 3
+LEAD_CHARS = 200
+TERMS_FROM = ("question", "memory", "page")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 PHONE_LIKE = re.compile(r"\+?\d[\d \-]{7,}\d")
 YEAR = re.compile(r"(19|20)\d\d")
@@ -221,11 +228,12 @@ READ_PROMPT = (
 NOT_OPENED = "NOT_OPENED"
 
 EXTRACT_PROMPT = (
-    "You answer a question about one place or thing using only the web text given. "
+    "You answer a question about one place or thing using only the web pages given. "
     "Never invent anything. Reply with JSON: "
     '{"answer": "2-4 sentences answering the question", '
     '"facts": [{"fact": "one specific fact: price, dish, hours, rating", "url": "page it came from"}], '
     '"against": "complaints or warnings found, with their url, or null", '
+    '"gaps": ["each part of the question these pages leave unanswered, or disagree on"], '
     '"found": true if the text is about this item, else false}'
 )
 
@@ -243,14 +251,15 @@ def main():
         return
     if sys.argv[1] == "--compare":
         arguments = sys.argv[2:]
-        why = None
-        if "--why" in arguments:
-            at = arguments.index("--why")
-            why = " ".join(arguments[at + 1 : at + 2])
-            del arguments[at : at + 2]
+        notes = {}
+        for flag, key in (("--why", "why"), ("--from", "from")):
+            if flag in arguments:
+                at = arguments.index(flag)
+                notes[key] = " ".join(arguments[at + 1 : at + 2])
+                del arguments[at : at + 2]
         queries = [arg for arg in arguments if arg not in FLAGS]
         item = {"id": "compare:" + " | ".join(queries), "queries": queries, "ask": None}
-        item = with_clean_text({**item, "why": why})
+        item = with_clean_text({**item, **notes})
         with run_log.recorded_run("compare", searches=len(queries), live=live):
             discovery = discover(item, native_off, live)
             count_degraded_runs(discovery["providers"])
@@ -294,6 +303,7 @@ def run_item(item, pages_per_item, native_off, live, out_dir, run_id):
         **report["extract"],
         "found_by": report["read_found_by"],
         "read_by": report["read_by"],
+        "leads": report["leads"],
         "neko_only": report["neko_only"],
         "discovery": {
             "providers": {
@@ -310,7 +320,7 @@ def run_item(item, pages_per_item, native_off, live, out_dir, run_id):
 
 def with_clean_text(item):
     """The item with control characters out of its queries and question: a NUL cannot go on
-    the Claude or Codex command line. An empty query ends the run before any search.
+    the Claude or Codex command line. An empty query, or an unknown "from", ends the run before any search.
 
     >>> with_clean_text({"id": "luma", "queries": ["luma\\0 review\\n"], "ask": None})
     {'id': 'luma', 'queries': ['luma review'], 'ask': None}
@@ -322,6 +332,10 @@ def with_clean_text(item):
     queries = [clean(query) for query in item["queries"]]
     if not queries or not all(queries):
         sys.exit(f"web-facts: {item['id']} has an empty search query")
+    sources = item.get("from") or []
+    for source in [sources] if isinstance(sources, str) else sources:
+        if source not in TERMS_FROM:
+            sys.exit(f'web-facts: "from" is one of {", ".join(TERMS_FROM)}')
     return {**item, "queries": queries, "ask": item["ask"] and clean(item["ask"])}
 
 
@@ -452,7 +466,7 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     """Discover, read, extract. Returns
     {"hits": {"<query>": [hit from your own search]}, "discovery": <discover()>, "pages_read": [url],
      "read_found_by": {url: [provider]}, "read_by": {url: "neko"}, "skipped": [{"url", "reason"}], "neko_only": [url],
-     "extract": {"answer", "facts", "against", "found"}}
+     "leads": <unread_leads()>, "extract": {"answer", "facts", "against", "gaps", "found"}}
     """
     run_log.step(
         "Item",
@@ -472,13 +486,15 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     stay_local = native_off if native_off == "--no-native" else None
     for text in (*item["queries"], item["ask"]):
         stay_local = stay_local or native_refusal(item, text)
-    extract = extract_answer(item["ask"], results, pages, stay_local)
+    extract = extract_answer(item["ask"], pages, stay_local)
     run_log.step(
         "Answer",
         model=extract.get("answered_by"),
         found=extract.get("found"),
         facts=len(extract.get("facts") or []),
         from_pages=len(pages),
+        gaps=[_text_for_log(item, str(gap)) for gap in extract.get("gaps") or []],
+        unsupported=len(extract.get("unsupported") or []),
         error=extract.get("error"),
     )
     found_by = {result["url"]: result["found_by"] for result in results}
@@ -493,6 +509,7 @@ def research_item(item, pages_per_item, native_off=None, live=False):
             if result["url"] in pages
         },
         "skipped": skipped,
+        "leads": unread_leads(results, pages),
         "neko_only": neko_only,
         "extract": extract,
     }
@@ -1035,7 +1052,8 @@ def log_search(item, name, query, run, took_s=0.0, attempts=()):
         "Search",
         search=name,
         query=shown,
-        why=_text_for_log(item, _why_chosen(item, query)),
+        why=_text_for_log(item, _noted_for(item, "why", query)),
+        terms_from=_noted_for(item, "from", query),
         status=status,
         answered_by=tier or name,
         took_s=round(took_s, 1),
@@ -1050,17 +1068,17 @@ def log_search(item, name, query, run, took_s=0.0, attempts=()):
     )
 
 
-def _why_chosen(item, query):
-    """The reason the caller gave for this query, or None.
+def _noted_for(item, key, query):
+    """What the caller noted for this query under "why" or "from", or None.
 
     >>> item = {"queries": ["luma review", "luma complaints"], "why": ["what regulars say", "the case against"]}
-    >>> _why_chosen(item, "luma complaints"), _why_chosen({**item, "why": "first look"}, "luma review")
+    >>> _noted_for(item, "why", "luma complaints"), _noted_for({**item, "why": "first look"}, "why", "luma review")
     ('the case against', 'first look')
     """
-    why = item.get("why")
-    if not isinstance(why, list):
-        return why
-    return dict(zip(item["queries"], why, strict=False)).get(query)
+    note = item.get(key)
+    if not isinstance(note, list):
+        return note
+    return dict(zip(item["queries"], note, strict=False)).get(query)
 
 
 def _text_for_log(item, text):
@@ -1600,36 +1618,19 @@ def _fetch_when_allowed(tool_name, tool_input, fetch):
         web_gate.after_call(call, call_id, text or "", failed)
 
 
-def extract_answer(ask, results, pages, stay_local=None):
-    first_hits = [hit for result in results for hit in result["hits"][:1]]
-    snippets = "\n".join(
-        f"- {hit['title']} ({hit['url']}): {hit.get('snippet', '')}"
-        for hit in first_hits
-    )
-    summaries = "\n".join(
-        hit["summary"]
-        for result in results
-        for hit in result["hits"]
-        if hit.get("summary")
-    )
-    if summaries:
-        snippets += (
-            f"\n\nA search engine's own summary, with no page named:\n{summaries}"
-        )
+def extract_answer(ask, pages, stay_local=None):
+    """What the pages that were read say about `ask`. The model never sees a search preview, and a
+    fact credited to any other page goes to "unsupported"."""
+    nothing = {"answer": None, "facts": [], "against": None, "gaps": [], "found": False}
+    if not pages:
+        return {
+            **nothing,
+            "answer": "Nothing could be read: no page opened. The chart says why.",
+        }
     page_blocks = "\n\n".join(
         f"=== PAGE {url} ===\n{text}" for url, text in pages.items()
     )
-    has_snippet = any(hit.get("snippet") for hit in first_hits)
-    if not pages and not has_snippet and not summaries:
-        return {
-            "answer": "Nothing could be read: no page opened and no search returned "
-            "text. The chart says why.",
-            "facts": [],
-            "against": None,
-            "found": False,
-        }
-    question = f"Question: {ask}\n\nSearch snippets:\n{snippets}\n\n{page_blocks}"
-    nothing = {"answer": None, "facts": [], "against": None, "found": False}
+    question = f"Question: {ask}\n\n{page_blocks}"
     try:
         model = answer_model.pick_model(answer_model.saved_choice(), stay_local)
         reply = answer_model.ask_model(model, EXTRACT_PROMPT, question, as_json=True)
@@ -1640,7 +1641,48 @@ def extract_answer(ask, results, pages, stay_local=None):
         extract = json.loads(reply[reply.find("{") : reply.rfind("}") + 1])
     except ValueError:
         return {**nothing, "error": "model reply was not JSON"}
-    return {**extract, "answered_by": model}
+    facts, unsupported = _split_by_support(extract.get("facts") or [], pages)
+    return {
+        **extract,
+        "facts": facts,
+        **({"unsupported": unsupported} if unsupported else {}),
+        "answered_by": model,
+    }
+
+
+def _split_by_support(facts, pages):
+    """The facts credited to a page that was read, and the rest.
+
+    >>> facts = [{"fact": "opens at 8", "url": "https://www.a.com/x"}, {"fact": "opens at 9", "url": "https://b.com/"}]
+    >>> supported, rest = _split_by_support([*facts, "no page named"], {"https://a.com/x?utm_source=z": "text"})
+    >>> [fact["fact"] for fact in supported], rest[1]
+    (['opens at 8'], 'no page named')
+    """
+    read = {_page_key(url) for url in pages}
+    supported, unsupported = [], []
+    for fact in facts:
+        url = fact.get("url") if isinstance(fact, dict) else None
+        if isinstance(url, str) and _page_key(url) in read:
+            supported.append(fact)
+        else:
+            unsupported.append(fact)
+    return supported, unsupported
+
+
+def unread_leads(results, pages):
+    """The first previews of pages nobody read: places to look next, never evidence.
+
+    >>> hit = {"title": "Hours", "url": "https://b.com/", "snippet": "Opens at 9."}
+    >>> unread_leads([{"url": "https://a.com/", "hits": []}, {"url": "https://b.com/", "hits": [hit]}], {"https://a.com/": "text"})
+    [{'url': 'https://b.com/', 'preview': 'Opens at 9.'}]
+    """
+    leads = []
+    for result in results:
+        previews = [hit["snippet"] for hit in result["hits"] if hit.get("snippet")]
+        if result["url"] in pages or not previews:
+            continue
+        leads.append({"url": result["url"], "preview": previews[0][:LEAD_CHARS]})
+    return leads[:LEADS_SHOWN]
 
 
 def _crawl(url, mode):
