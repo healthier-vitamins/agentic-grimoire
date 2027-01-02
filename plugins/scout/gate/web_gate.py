@@ -72,11 +72,11 @@ LEARNED_ON = re.compile(r"# learned (\d{4}-\d\d-\d\d)")
 
 # The pace of one person with a few tabs open, the same in every session: several sites may load at
 # once, but each site sees one page at a time.
-# Google showed a captcha after some 32 searches in 15 minutes (2027-01-02); this allows about 24.
-SEARCH_GAP_SECONDS = (8.0, 20.0)
+# Google showed a captcha after some 32 searches in 15 minutes (2027-01-02); this allows about 11.
+SEARCH_GAP_SECONDS = (20.0, 45.0)
 SEARCH_IN_FLIGHT = 1
-SEARCH_BURST = 8
-SEARCH_REFILL_SECONDS = 55.0  # under MAX_WAIT_SECONDS: a lone search waits its turn
+SEARCH_BURST = 4
+SEARCH_REFILL_SECONDS = 120.0  # over MAX_WAIT_SECONDS: agents get a retry time
 SITE_GAP_SECONDS = (6.0, 14.0)
 SITE_IN_FLIGHT = 1
 ALL_READS_GAP_SECONDS = (2.0, 2.0)
@@ -1106,7 +1106,7 @@ def _search_ready_at(state):
     The budget starts full at SEARCH_BURST and refills one search every
     SEARCH_REFILL_SECONDS, so a burst runs at the SEARCH_GAP_SECONDS pace and a long run
     settles to one search per refill instead of stopping when an hourly count
-    fills. Example: {"tokens": 0.2, "at": 100.0} is ready at 144.0.
+    fills. Example: {"tokens": 0.25, "at": 100.0} is ready at 190.0.
     """
     tokens, counted_at = _search_tokens(state, _clock())
     return counted_at + max(0.0, 1 - tokens) * SEARCH_REFILL_SECONDS
