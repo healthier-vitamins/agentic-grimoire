@@ -605,7 +605,9 @@ def test_allowed_run_code_first_tells_the_warden_its_tab(clock, monkeypatch, cap
     assert answer["permissionDecision"] == "allow"
     code = answer["updatedInput"]["code"]
     assert "http://127.0.0.1:40123/own" in code
-    assert code.endswith("(async (page) => page.goto('https://example.com'))(page); }")
+    assert "http://127.0.0.1:40123/admit" in code
+    assert "await (async (page) => page.goto('https://example.com'))(page);" in code
+    assert code.endswith("finally { page.goto = webGateGoto; } }")
     monkeypatch.setattr(web_gate, "_start_warden", lambda tool_use_id: None)
     assert pre_tool_answer(run_code_event("PreToolUse"), monkeypatch, capsys) == {}
 
@@ -728,6 +730,7 @@ def test_searxng_runs_when_neko_is_down_or_a_subagent_asks(clock, monkeypatch, c
     monkeypatch.setattr(web_gate, "_neko_is_up", lambda: False)
     assert searxng_denial(searxng_event(), monkeypatch, capsys) is None
     monkeypatch.setattr(web_gate, "_neko_is_up", lambda: True)
+    web_gate.after_call(search_call("first"), "t1", "", failed=False)
     subagent = searxng_event(agent_id="a1", tool_use_id="t2")
     assert searxng_denial(subagent, monkeypatch, capsys) is None
 

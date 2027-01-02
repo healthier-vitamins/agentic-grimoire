@@ -2,7 +2,8 @@
 // Holds every top-level page load in the tabs one browser_run_code script drives, and
 // lets it go only when web_gate.py admits it, as if it were a browser_navigate. The
 // script's first lines (added by web_gate.py) POST its tab's target id to /own here;
-// popups that tab opens are the script's too. Other tabs (the user's, other agents')
+// popups that tab opens are the script's too. Its page.goto asks at /admit before it sends
+// anything, so only loads that start another way (a click, a popup) are held in Chrome. Other tabs (the user's, other agents')
 // are never held, so several drivers can share Neko.
 // Started and stopped by web_gate.py (before_run_code, stop_warden); see the section
 // "page loads inside a browser_run_code script" there.
@@ -30,6 +31,7 @@ const STALL_MS = 30_000;
 const pageTargets = new Map(); // CDP session id -> the page's target id (= its main frame id)
 const ownSessions = new Set(); // sessions of the tabs this script drives
 const ownTargets = new Set(); // their target ids, to recognise their popups
+const askedAhead = new Map(); // address -> { ticket, refusal } the gate gave at /admit, for its next load
 const ticketByLoad = new Map(); // Fetch networkId -> the gate ticket of that page load
 const stallTimers = new Map(); // CDP session -> timer that stops its page load if no response comes
 let loadsSeen = 0;
@@ -111,6 +113,19 @@ function endStallWatch(session) {
   stallTimers.delete(session);
 }
 
+async function askForTurn(url) {
+  const ticket = `${toolUseId}#${++loadsSeen}`;
+  const { refusal } = await askGate(["admit", url, ticket, sessionId]);
+  return { ticket, refusal };
+}
+
+async function askAhead(address) {
+  if (stoppedBy || !URL.canParse(address)) return; // the load itself fails, and says why
+  const url = new URL(address);
+  url.hash = ""; // Chrome reports the request without it
+  askedAhead.set(url.href, await askForTurn(url.href));
+}
+
 async function onRequest(session, paused) {
   const url = paused.request.url;
   const loadId = paused.networkId ?? paused.requestId; // redirects keep the networkId
@@ -118,9 +133,9 @@ async function onRequest(session, paused) {
     return send("Fetch.failRequest", { requestId: paused.requestId, errorReason: "BlockedByClient" }, session);
   }
   if (!ticketByLoad.has(loadId)) {
-    const ticket = `${toolUseId}#${++loadsSeen}`;
+    const { ticket, refusal } = askedAhead.get(url) ?? (await askForTurn(url));
+    askedAhead.delete(url);
     ticketByLoad.set(loadId, ticket);
-    const { refusal } = await askGate(["admit", url, ticket, sessionId]);
     if (refusal) {
       leaveNote(`The web gate refused a page load in this script (${url}): ${refusal}`);
       return send("Fetch.failRequest", { requestId: paused.requestId, errorReason: "BlockedByClient" }, session);
@@ -182,10 +197,11 @@ socket.onmessage = ({ data }) => {
 };
 socket.onclose = () => process.exit(0);
 const server = createServer((request, response) => {
-  let targetId = "";
-  request.on("data", (chunk) => (targetId += chunk));
+  let body = "";
+  request.on("data", (chunk) => (body += chunk));
   request.on("end", async () => {
-    if (request.url === "/own") await claimTab(targetId.trim());
+    if (request.url === "/own") await claimTab(body.trim());
+    if (request.url === "/admit") await askAhead(body);
     response.end("ok");
   });
 });
