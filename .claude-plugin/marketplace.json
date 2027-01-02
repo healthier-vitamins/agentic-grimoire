@@ -66,12 +66,20 @@
     {
       "name": "scout",
       "description": "Optional web search stack on your own machine: Google in a signed-in Neko browser, SearXNG, Crawl4AI, a pacing and caching gate, logs, and a side-by-side comparison with Claude's and Codex's own search. Pairs with Familiar.",
-      "source": "./plugins/scout"
+      "source": "./plugins/scout",
+      "strict": false,
+      "author": { "name": "healthier-vitamins" },
+      "license": "MIT",
+      "keywords": ["web-search", "searxng", "crawl4ai", "neko", "cache"]
     },
     {
       "name": "tether",
       "description": "Optional: search the web through your own computer from your other devices and apps. `tether setup` signs you in with Tailscale or Cloudflare Access. Needs Scout. Linux only.",
-      "source": "./plugins/tether"
+      "source": "./plugins/tether",
+      "strict": false,
+      "author": { "name": "healthier-vitamins" },
+      "license": "MIT",
+      "keywords": ["mcp", "tailscale", "cloudflare", "web-search", "self-hosted"]
     },
     {
       "name": "threejs",
