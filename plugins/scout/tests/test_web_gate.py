@@ -462,9 +462,7 @@ def search_call(query):
     return web_gate.describe_call("mcp__searxng__searxng_web_search", {"query": query})
 
 
-def test_searches_burst_then_settle_to_one_per_refill_without_refusing(
-    clock, monkeypatch
-):
+def test_searches_burst_then_settle_to_one_per_refill(clock, monkeypatch):
     monkeypatch.setattr(web_gate, "SEARCH_GAP_SECONDS", (0.0, 0.0))
     started = clock.now
     for number in range(web_gate.SEARCH_BURST):
@@ -474,7 +472,11 @@ def test_searches_burst_then_settle_to_one_per_refill_without_refusing(
 
     for number in range(100):
         tool_use_id = f"late{number}"
-        assert web_gate.before_call(search_call(tool_use_id), tool_use_id) is None
+        refusal = web_gate.before_call(search_call(tool_use_id), tool_use_id)
+        while refusal:  # it names the time to retry, and the agent reads meanwhile
+            assert "do other work first" in refusal
+            clock.pause(15)
+            refusal = web_gate.before_call(search_call(tool_use_id), tool_use_id)
         web_gate.after_call(search_call(tool_use_id), tool_use_id, "", failed=True)
     assert clock.now - started == pytest.approx(100 * web_gate.SEARCH_REFILL_SECONDS)
 
