@@ -13,7 +13,7 @@ works and how to change it.
 | Crawl4AI | Reads a page into clean Markdown, for a page Neko cannot open | `stack/compose.yaml` |
 | The gate | A hook before and after every web call: paces calls, serves fresh copies from the cache, rests a site that showed a challenge, logs the call | `gate/web_gate.py`, wired by `hooks/hooks.json` (Claude) and `hooks/codex-hooks.json` (Codex) |
 | The rule | Tells the agent the search and reading order, query habits and Neko safety rules; linked into `~/.claude/rules/` by `scout setup` for Claude and its subagents, and pointed to by a SessionStart hook in Codex | `rules/web-access.md`, `gate/session_start.py` |
-| Research by topic | Where an expert looks for each kind of question, read when the rule calls for it | `rules/research-by-topic.md` |
+| Research strategy | How expert searchers plan, run and end a search, then how they work in each topic; read when the rule calls for it | `rules/research-by-topic.md` |
 | `neko-mcp` | The `neko-browser` MCP server that `scout setup` registers three times: a pinned patchright-mcp, with a fix that keeps one dead extension process in Chrome from crashing every new connection, and clicks, typing and scrolling slowed to a person's speed | `bin/neko-mcp`, `neko/skip-targets-without-profile.cjs`, `neko/act-at-human-pace.cjs`, `neko/human-pace.cjs` |
 | `web-facts` | Runs many searches and page reads in one command, answers with the answer model, and prints the comparison chart. Pages that more than one search found are read first, a few sites at once and one page at a time per site. Three pipelines read at once: Neko reads what your own search found, in a private window without your accounts, scrolled to the end at a person's pace with "show more" sections opened (Crawl4AI stands in when it cannot), and Codex and Claude each read the best page that only they found | `tools/web_facts.py`, `neko/read-page.mjs` |
 | `condense-url` | Shrinks a long page with the answer model | `tools/condense_url.py` |
@@ -43,6 +43,14 @@ call `python3` directly. Without 3.11, a hook lets the call through ungated, and
 - **Ollama** runs on the Mac itself (`brew install ollama`), not in Docker, so it uses the GPU.
 - **Notifications** about a challenge waiting in Neko use `osascript` on a Mac and `notify-send`
   on Linux.
+
+## Search pace
+
+Every search goes through the gate one at a time: 4 of them 20 to 45 s apart, then one every 2
+minutes, shared by all sessions. Google showed a captcha after about 32 searches in 15 minutes, and
+this allows about 11. A list of 10 items with 2 queries each therefore needs about 35 minutes of
+searching. Claude's and Codex's searches run on their own servers and are not slowed. The numbers
+are the `SEARCH_` lines in `gate/web_gate.py`.
 
 ## Cache and logs
 
