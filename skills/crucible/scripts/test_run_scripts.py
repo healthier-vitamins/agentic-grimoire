@@ -167,6 +167,11 @@ def test_each_correct_row_passes(run_folder, rows):
     ("cost above baseline", "cost 9, latency 5, baseline 10", "does not give"),
     ("failed runs above baseline", "failed runs 1 of 200, baseline 14 of 200", None),
     ("change below -2", "change -3", "crossed"),
+    ("wait after 3 retries above 13 s", "wait after 3 retries 10.6 s, baseline 23 s", None),
+    ("wait after 3 retries above 13 s", "wait after 3 retries 14 s, baseline 23 s", "crossed"),
+    ("orders lost in 100 at 16,000 above 0.5", "orders lost in 100 at 16,000 0.0, baseline 0.0", None),
+    ("latency above 3", "latency p95 9; latency 2", None),
+    ("latency (p95) above 3", "latency (p95) 9", "crossed"),
 ])
 def test_a_limit_is_compared_with_its_own_measure(limit, result, expected):
     bet, kept = check_round.read_log("\n".join([row(1, "bet speed/a: x", result=f"drop if: {limit}"), row(1, "kept a: x", result=result)]))
@@ -179,6 +184,52 @@ def test_a_limit_loosened_in_a_later_round_still_counts():
            row(2, "kept a: x", result="cost 9")]
     records = check_round.read_log("\n".join(log))
     assert "cost above 5'" in check_round.limit_problems(records[-1], records)[0]
+
+
+def test_a_kept_gain_within_the_spread_belongs_on_hold(run_folder):
+    within, beyond = [KEPT_A.replace("tested at", f"moved {moved}, spread 2, tested at") for moved in (2, 3)]
+    write_log(run_folder, [BET_A, BET_B, within, DROPPED_B, WHOLE])
+    assert "'round 1 | hold a:" in problems_of(run_folder)
+    write_log(run_folder, [BET_A, BET_B, beyond, DROPPED_B, WHOLE])
+    assert problems_of(run_folder) == ""
+
+
+def test_a_kept_gain_that_costs_another_mark_belongs_on_hold(run_folder):
+    write_log(run_folder, [BET_A, BET_B, KEPT_A.replace("tested at", "moved 4, spread 1; cost 9, moved -8, spread 1; tested at"), DROPPED_B, WHOLE])
+    assert "'round 1 | hold a:" in problems_of(run_folder)
+
+
+def test_the_size_of_a_side_test_does_not_replace_the_size_of_the_main_one(run_folder):
+    write_log(run_folder, [BET_A, BET_B, KEPT_A.replace("\tw\t", "\tthe wording was tested at size 200\t"), DROPPED_B, WHOLE])
+    assert problems_of(run_folder) == ""
+    write_log(run_folder, [BET_A, BET_B, KEPT_A.replace("\tw\t", "\ttested at size 16,000\t").replace("baseline 5 of 10, tested at size 16,000", "baseline 5 of 10, tested at size 200"), DROPPED_B, WHOLE])
+    assert "lacks 'tested at size 16,000 orders'" in problems_of(run_folder)
+
+
+def test_notes_changed_later_leave_old_rounds_finished(run_folder):
+    log = [line for number in (1, 2, 3) for line in full_round(number)]
+    later_rounds = [line.replace("16,000", "20,000") for number in (4, 5) for line in full_round(number)]
+    write_log(run_folder, [*log, *later_rounds], NOTES.replace("16,000", "20,000").replace("right first", "right first, cost"))
+    for number in (4, 5):
+        write(run_folder, f"reports/round{number}.md", REPORT + " Cost: 2, today 3.")
+    assert problems_of(run_folder) == ""
+
+
+def test_a_note_is_told_apart_from_a_candidate(run_folder):
+    note_read_as_candidate = row(1, "kept as it is: the old menu", result="4 orders")
+    write_log(run_folder, [*LOG[:4], note_read_as_candidate, WHOLE])
+    assert "'round 1 | note as it is:" in problems_of(run_folder)
+    write_log(run_folder, [*LOG[:4], note_read_as_candidate, WHOLE, row(1, "note as it is: no candidate")])
+    assert problems_of(run_folder) == ""
+    write_log(run_folder, [*LOG[:2], KEPT_A.replace("right", "wrong"), *LOG[3:], row(1, "note a: no candidate")])
+    assert "kept 'a' does not give 'right <value>" in problems_of(run_folder)  # a bet stands behind it
+    tested = row(1, "kept c: x", result="right 2 of 10, baseline 5 of 10")
+    write_log(run_folder, [*LOG[:4], tested, WHOLE, row(1, "note c: no candidate")])
+    assert "'c' has a verdict and no bet" in problems_of(run_folder)
+    write_log(run_folder, [*LOG, row(1, "kept the old menu for now", result="none")])
+    assert "'round 1 | note <name>:" in problems_of(run_folder)
+    write_log(run_folder, [*LOG, row(1, "kept the old menu for now", result="none"), row(1, "note the old menu for now: no candidate")])
+    assert problems_of(run_folder) == ""
 
 
 def test_one_mark_that_fell_makes_the_whole_no_gain():
@@ -228,6 +279,13 @@ def test_an_unfinished_earlier_round_is_not_hidden(run_folder):
     write_log(run_folder, [BET_A, BET_B, KEPT_A, WHOLE, bet(2, "speed/c"), bet(2, "speed/d")])
     assert "'b' has a bet in round 1" in problems_of(run_folder)
     assert "round 2 and no verdict" not in problems_of(run_folder)
+
+
+@pytest.mark.parametrize("marks, is_named", [("Marks:", True), ("Marks (from round 2):", False)])
+def test_an_unfinished_round_stays_named_however_old(run_folder, marks, is_named):
+    later_rounds = [line for number in (2, 3, 4) for line in full_round(number)]
+    write_log(run_folder, [*LOG[:4], *later_rounds], NOTES.replace("Marks:", marks))
+    assert ("round 1 has no score of the whole product" in problems_of(run_folder)) == is_named
 
 
 def test_a_verdict_closes_the_bet_of_its_own_round_first(run_folder):
@@ -399,6 +457,14 @@ def test_no_round_starts_after_the_end_time(run_folder, tmp_path, year, has_come
     result = run_script("check_round.py", str(run_folder))
     assert ("STOP" in result.stdout, result.returncode) == (has_come, int(has_come))
     assert ("end time the user set has come" in hook_output(tmp_path, result.stdout)) == has_come
+
+
+def test_the_end_time_still_lists_every_unfinished_round(run_folder):
+    log = [*LOG[:4], *full_round(2), *full_round(3)[:4]]
+    write_log(run_folder, log, NOTES.replace("Ending: none", "Ending: end 2020-01-01 17:00"))
+    printed = run_script("check_round.py", str(run_folder)).stdout
+    for number in (1, 3):
+        assert f"not done: round {number} has no score of the whole product" in printed
 
 
 def test_a_paused_run_starts_nothing_and_hands_nothing_over(run_folder, tmp_path):

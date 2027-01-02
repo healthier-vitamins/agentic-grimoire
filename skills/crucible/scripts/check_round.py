@@ -8,8 +8,10 @@ The check prints everything that is missing, or that the run is paused or its en
 exits 1. Otherwise it prints "ok" and exits 0. It also links the chat to the run again, so the
 reload after a compaction works even if the first link was missed.
 
-It checks the oldest unfinished of the last two rounds. A round exists once decisions.tsv has a
-bet, kept, dropped or hold row with phase "round <N>"; other rows, such as plans, do not count.
+It names the oldest unfinished round, and every one once the end time has come. The last two rounds
+get every check. An older one that the Marks line covers must only have its verdicts and its whole
+score, since the notes may have changed after it. A round exists once decisions.tsv has a bet, kept,
+dropped or hold row with phase "round <N>"; other rows, such as plans, do not count.
 ROW_FORMS below lists the rows it reads, and NOTE_LINES the lines of the top block of RUN.md.
 Its Marks line switches on the checks of the newer rows: "- Marks: ..." for every round,
 "- Marks (from round 5): ..." from round 5 on, for a log that began before those checks.
@@ -40,7 +42,7 @@ def amount(name):
 
 
 LIMIT = re.compile(rf"(?P<measure>.+?) (?P<side>above|below) (?:(?:the )?(?P<baseline>baseline)|{amount('bound')})", re.I)
-MEASURED = re.compile(rf"(?P<measure>.+?):? {amount('value')}(?:, baseline {amount('baseline')})?", re.I)
+MEASURED = rf":? {amount('value')}(?:, baseline {amount('baseline')})?"  # what follows the name of the measure
 MOVED = re.compile(rf"moved \+?({NUMBER})[^,;]*, spread ({NUMBER})", re.I)
 AT_SIZE = re.compile(r"tested at size [^\d|;]*(\d[\d.,]*)", re.I)
 
@@ -50,14 +52,15 @@ ROW_FORMS = {
            "ceiling: <the whole's score if this part were perfect> | <source>"
            " | cheap check: <test>; drop if: <measure> above <number>, or <measure> below baseline",
     "kept": "kept <name>: <change> | <why> | runs/<folder> | <measure> <value>, baseline <value>; "
-            "<one such pair for each drop if measure>; tested at size <the size this test ran at>",
+            "<one such pair for each drop if measure>; moved <its average paired difference; better is positive>, spread <spread>; tested at size <the size this test ran at>",
     "dropped": "dropped <name>: <change> | <why> | runs/<folder> | <score and the baseline's>",
     "hold": "hold <name>: <change> | <why>; settled by: <test> | runs/<folder> | <score and the baseline's>",
     "whole": "whole <version>: <gain or no gain> | <why> | runs/<folder> | <score of the whole product>, "
-             "moved <change since the last whole, or in round 0 since what exists today; better is positive>, spread <spread>, on <fresh or practice> cases",
+             "moved <change since the last whole, or in round 0 since what exists today; better is positive>, spread <spread>, on <fresh or practice> cases, at size <the size this score ran at>",
     "premise": "premise <name>: <the assumption the candidates share> | <why> | runs/<folder> | <what the direct test measured>",
     "continue": "continue <part>: <the user's yes> | <why> | <question number> | <what goes on>",
     "blocked": "blocked <name>: <what it waits for> | <why> | <evidence> | meanwhile: <the work that goes on>",
+    "note": "note <name>: <why the kept, dropped or hold row of this name was a note and not a candidate> | <why> | <evidence> | <result>",
 }
 # Words a row must hold, in any cell, with text after them.
 WORDS_NEEDED = {
@@ -125,16 +128,35 @@ def read_log(log_text):
     return records
 
 
+def was_only_a_note(row, note):
+    """Tell whether a note row takes back a row that began with a verdict. One with a test's numbers was a candidate.
+
+    >>> note = {"round": 1, "name": "the old menu"}
+    >>> was_only_a_note({"round": 1, "cells": "kept the old menu | no time | none | none"}, note)
+    True
+    >>> was_only_a_note({"round": 1, "cells": "kept the old menu: x | w | runs/a | right 2 of 10, baseline 5 of 10"}, note)
+    False
+    """
+    is_named = re.match(rf"\W*({'|'.join(VERDICTS)}) {re.escape(note['name'])} *([:|]|$)", row["cells"], re.I)
+    has_test = re.search(r"baseline:? \d|moved \W*\d|tested at size", row["cells"], re.I)
+    return row["round"] == note["round"] and bool(is_named) and not has_test
+
+
 def without_superseded(records):
     """Keep the newest of the rows that say the same thing, since a wrong row is corrected by a new one.
 
     A verdict logged again unchanged keeps its place, since the product did not change. An unreadable
-    row goes once a later row of its kind and round can be read.
+    row goes once a later row of its kind and round can be read, and a row that was only a note goes once
+    a "note" row says so.
 
     >>> log = "t\\tround 1\\tkept a: x\\tw\\te\\t9\\nt\\tround 1\\tdropped a: x\\tw\\te\\t4"
     >>> [(row["verb"], row["result"]) for row in without_superseded(read_log(log))]
     [('dropped', '4')]
+    >>> log = "t\\tround 1\\tkept as it is: the old menu\\tw\\te\\tr\\nt\\tround 1\\tnote as it is: no candidate\\tw\\te\\tr"
+    >>> [row["verb"] for row in without_superseded(read_log(log))]
+    ['note']
     """
+    names_with_a_bet = {record["name"] for record in records if record["verb"] == "bet"}
     newest = {}
     for record in records:
         kind = "verdict" if record["verb"] in VERDICTS else record["verb"]
@@ -143,6 +165,8 @@ def without_superseded(records):
         for key, older in list(newest.items()):
             if older["verb"] == "unreadable" and (older["round"], older["name"]) == (record["round"], record["verb"]):
                 del newest[key]
+        if kind == "note" and record["name"] not in names_with_a_bet:
+            newest = {key: older for key, older in newest.items() if not was_only_a_note(older, record)}
         key = (record["round"], kind, record["name"])
         is_same_verdict = kind == "verdict" and key in newest and newest[key]["verb"] == record["verb"]
         if not is_same_verdict:
@@ -246,9 +270,10 @@ def limits_in(bet):
 
 def crossing(limit, kept):
     """Return what is wrong with a kept row under one limit, None when the result stays within it."""
-    wanted = limit["measure"].lower()
-    pieces = [MEASURED.fullmatch(piece.strip()) for piece in re.split(r";|, (?!baseline )", kept["result"])]
-    measured = next((piece for piece in pieces if piece and piece["measure"].lower() == wanted), None)
+    # Looked up by its whole name, which may hold a number of its own, such as "wait after 3 retries".
+    measure = re.compile(re.escape(limit["measure"]) + MEASURED, re.I)
+    pieces = [measure.fullmatch(piece.strip()) for piece in re.split(r";|, (?!baseline )", kept["result"])]
+    measured = next((piece for piece in pieces if piece), None)
     if not measured or (limit["baseline"] and not measured["baseline"]):
         return f"does not give '{limit['measure']} <value>, baseline <value>' for its limit '{limit[0]}'"
     bound, unit = (measured["baseline"], measured["baseline_unit"]) if limit["baseline"] else (limit["bound"], limit["bound_unit"])
@@ -278,6 +303,21 @@ def limit_problems(kept, all_records):
     return found
 
 
+def moves_in(result):
+    """Return each change with its spread.
+
+    >>> moves_in("right 9 of 10, moved 3, spread 1; speed 4 s, moved \u22122, spread \u00b11")
+    [(3.0, 1.0), (-2.0, 1.0)]
+    """
+    plain = result.replace("\u2212", "-").replace("\u00b1", "")
+    return [(as_number(change), as_number(spread)) for change, spread in MOVED.findall(plain)]
+
+
+def has_gained(moves):
+    """Tell whether one change is up by more than its spread, and none is down by more."""
+    return any(change > spread for change, spread in moves) and not any(change < -spread for change, spread in moves)
+
+
 def whole_claim_problem(whole):
     """Compare the word gain with the numbers: one pass mark up by more than its spread, and none down by more.
 
@@ -285,12 +325,10 @@ def whole_claim_problem(whole):
     "says gain, and its numbers say no gain: write 'no gain'"
     >>> whole_claim_problem({"says": "gain", "result": "right 9 of 10, moved 3, spread 1; cost 4 USD, moved -0.2, spread 0.5, on 20 fresh cases"})
     """
-    result = whole["result"].replace("\u2212", "-").replace("\u00b1", "")
-    moves = [(as_number(change), as_number(spread)) for change, spread in MOVED.findall(result)]
-    if not moves or not re.search(r"on (\d+ )?(fresh|practice) cases", result, re.I):
+    moves = moves_in(whole["result"])
+    if not moves or not re.search(r"on (\d+ )?(fresh|practice) cases", whole["result"], re.I):
         return "lacks 'moved <change>, spread <spread>, on <fresh or practice> cases'"
-    has_gained = any(change > spread for change, spread in moves) and not any(change < -spread for change, spread in moves)
-    really = "gain" if has_gained else "no gain"
+    really = "gain" if has_gained(moves) else "no gain"
     says = "no gain" if whole["says"].lower().startswith("no gain") else "gain"
     return None if says == really else f"says {says}, and its numbers say {really}: write '{really}'"
 
@@ -305,10 +343,12 @@ def row_problems(records, all_records, round_number, real_size, run_folder):
         verb = record["verb"]
         if verb == "unreadable":
             found.append(f"line {record['line']} of the log cannot be read: log it again as six cells with tabs between them, "
-                         f"the time and then {row_to_write(record['name'], round_number)}")
+                         f"the time and then {row_to_write(record['name'], round_number)}, "
+                         f"or, when it was only a note, {row_to_write('note', round_number)}")
             continue
         if verb in VERDICTS and record["name"] not in names_with_a_bet:
-            found.append(f"candidate '{record['name']}' has a verdict and no bet: log {row_to_write('bet', round_number)}")
+            found.append(f"candidate '{record['name']}' has a verdict and no bet: log {row_to_write('bet', round_number)}, "
+                         f"or, when it was only a note with no test behind it, {row_to_write('note', round_number, record['name'])}")
         missing = []
         if verb == "bet" and not record["part"]:
             missing.append("the part it works on, '<part>/<name>'")
@@ -321,7 +361,7 @@ def row_problems(records, all_records, round_number, real_size, run_folder):
         for words in WORDS_NEEDED.get(verb, ()):
             if not re.search(re.escape(words) + r" *[^\s|;,.]", record["cells"], re.I):
                 missing.append(f"'{words}' with text after it")
-        size = AT_SIZE.search(record["cells"])
+        size = AT_SIZE.search(record["result"]) or AT_SIZE.search(record["cells"])
         if verb == "kept" and real_sizes and not (size and numbers_in(size.group(1))[0] in real_sizes):
             missing.append(f"'tested at size {real_size}' (when the test was smaller, log hold)")
         if verb in VERDICTS and not names_a_file_of_the_run(record["evidence"], run_folder):
@@ -333,6 +373,10 @@ def row_problems(records, all_records, round_number, real_size, run_folder):
             for problem in limit_problems(record, all_records):
                 found.append(f"kept '{record['name']}' {problem}: give the missing value in {row_to_write('kept', round_number, record['name'])}, "
                              "or log a crossed limit as hold when the baseline crosses it too, else as dropped")
+        moves = moves_in(record["result"])
+        if verb == "kept" and moves and not has_gained(moves):
+            found.append(f"kept '{record['name']}' has no gain above its spread, or a loss below it: write a change for the better as positive, "
+                         f"or log {row_to_write('hold', round_number, record['name'])}")
         if verb == "whole" and whole_claim_problem(record):
             found.append(f"line {record['line']}, whole '{record['name']}', {whole_claim_problem(record)}. "
                          f"Log it again as {row_to_write('whole', round_number, record['name'])}")
@@ -541,6 +585,8 @@ def one_round_problems(run_folder, records, all_records, rounds, round_number, n
     first_checked_round, marks = read_marks(notes)
     has_new_rows = first_checked_round is not None and round_number >= first_checked_round
     found = candidate_problems(records, round_number)
+    if round_number not in rounds[-2:]:
+        return found + whole_problems(records, rounds, round_number)
     if has_new_rows:
         found += row_problems(records, all_records, round_number, note(notes, "Real size"), run_folder)
         found += whole_problems(records, rounds, round_number)
@@ -556,7 +602,7 @@ def candidate_rounds(records):
     return sorted({record["round"] for record in records if record["verb"] in ("bet", *VERDICTS, "unreadable")})
 
 
-def round_problems(run_folder):
+def round_problems(run_folder, names_every_round=False):
     log_file = run_folder / "decisions.tsv"
     if not log_file.is_file():
         return ["no decisions.tsv"]
@@ -569,9 +615,11 @@ def round_problems(run_folder):
 
     notes = read_notes(run_folder)
     found = []
-    for round_number in rounds[-2:]:
-        found = one_round_problems(run_folder, records, all_records, rounds, round_number, notes)
-        if found:
+    first_checked_round = read_marks(notes)[0]
+    covered = [number for number in rounds if first_checked_round is not None and number >= first_checked_round]
+    for round_number in sorted({*covered, *rounds[-2:]}):
+        found += one_round_problems(run_folder, records, all_records, rounds, round_number, notes)
+        if found and not names_every_round:
             break  # the oldest unfinished round comes first
     found += notes_problems(notes, rounds[-1], log_text)
     found += codex_grading_problems(codex_grading(notes), all_records, rounds[-1], last_round_is_complete=not found)
@@ -592,6 +640,8 @@ def main(run_folder):
         return 1
     if run_link.end_has_come(notes, datetime.now()):
         print("STOP, the end time the user set has come: start no new round, hand over the best version")
+        for problem in round_problems(run_folder, names_every_round=True):
+            print(f"  - not done: {problem}")
         return 1
     found = round_problems(run_folder)
     print("ok, start the next round" if not found else "FAIL, finish this first")
