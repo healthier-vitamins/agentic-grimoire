@@ -4,7 +4,7 @@ Browse as **one thorough person** would: pages open in Neko, a real Chrome the u
 
 Run each new question through **three pipelines** that each search and read on their own, so each can find what the others miss:
 
-1. **Search.** Run `web-facts --compare "QUERY"` in Bash. It gives the same query to Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart: a row per page, duplicates merged, with every search that found it under "Found by" ("Yours" is Neko). Keep this query in plain words, since the operators below are Google's.
+1. **Search.** Run `web-facts --compare "QUERY" --why "REASON"` in Bash. It gives the same query to Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart: a row per page, duplicates merged, with every search that found it under "Found by" ("Yours" is Neko). Keep this query in plain words, since the operators below are Google's.
 2. **Read, all three at once.** Read the best pages marked "Yours" in Neko, whoever else found them. Meanwhile read the best page that only Codex found with `web-facts --codex-read "QUESTION" URL [URL ...]` in the background (about 40k Codex tokens a page), and the best page that only Claude found with the built-in WebFetch. A page its finder cannot open goes to Neko.
 3. **Combine.** Merge the findings, drop repeats, and say who found each page (see "Always").
 
@@ -115,16 +115,21 @@ Scout's README covers setup and configuration. Run `scout doctor` when a piece s
 
 A hook, scout's `gate/web_gate.py`, runs before every web call that leaves this machine. It holds all sessions to the pace of one person with a few tabs open (one page at a time per site, a few sites at once), to protect the user's home IP, and serves saved copies of pages that are still fresh. A short wait is normal; don't work around it. When it refuses a call, do what the reason says. Neko always loads the live page; where Crawl4AI stands in and the user needs a live copy (current prices, news), pass `c: "live"`.
 
-## Logging (for the weekly review)
+## Logging (for a post-mortem and the weekly review)
 
-A hook automatically logs every web tool call (tier, query or URL, response size, empty or blocked) to `~/.claude/web-logs/web-YYYY-MM.jsonl`. Hooks can't see why tools were chosen, so after finishing each user request that used the web, append one note to the same log:
+The user reads these logs afterwards to see what was done and why. A hook logs every web tool call (tier, query or URL, response size, empty or blocked) to `~/.claude/web-logs/web-YYYY-MM.jsonl`, and `web-facts` logs its whole run there: each search, its wait and hits, the tool that read each page, fallbacks, captchas, errors, and why it stopped. Only you know the reasons, so add them:
+
+- **Each `web-facts` search.** Say why you chose it: `--why "<reason>"` with `--compare`, or `"why": ["<reason>", ...]` on an item, one reason per query.
+- **Your own searches and changes of plan.** Before each one, run `web-log-note --step "<what you do next, and why>"`. For research beyond a quick fact, the first note holds the question and your first guess.
+- **The end of each request that used the web.** Append one note:
 
 ```bash
 web-log-note --task "<the request, one line>" --answered-by <tier> --fallbacks "<e.g. crawl4ai empty -> neko>" \
-  --why "<why these tools, what triggered each fallback>" --login-needed <yes|no|skipped> --result <answered|partial|failed>
+  --why "<why these tools, what triggered each fallback>" --stopped-because "<why the research ended here>" \
+  --login-needed <yes|no|skipped> --result <answered|partial|failed>
 ```
 
-For a postmortem of one session, run `analyze-web-logs --session <session id> --days 30`: it prints every logged step in order, including failed and hung calls, gate refusals and waits, site rests, gate errors, and each captcha's stages (seen, offered, helper, handed_over, cleared, expired).
+For a post-mortem, `analyze-web-logs --runs` lists the latest `web-facts` runs, `--run <id|last>` prints one from start to end, and `--session <session id>` prints every logged step of a whole chat, its runs, notes, refusals, waits and captcha stages included. Both look back 30 days; `--days` changes that.
 
 Tiers: `searxng`, `crawl4ai`, `neko`, `tinyfish`, `websearch`, `webfetch`, `condense`, `curl`. Keep the note factual and short. Never put passwords, tokens, or personal data in it.
 

@@ -15,7 +15,7 @@ Expert searching is a loop. The question itself changes as you read, and the ans
 7. **Try to break the answer.** Search for the case against it, and confirm each key claim in two sources that did not copy each other.
 8. **Stop on purpose.** Stop when new sources repeat what you have, every concept has evidence, and step 7 is done. If a gap remains, name it in the answer with where you looked.
 
-Keep a log as you go: each search and place tried, what it returned, and leads not yet followed. The answer says how the evidence compares with the guess from step 1.
+Keep a log as you go with `web-log-note --step`: each search and place tried and why, what it returned, and leads not yet followed. The answer says how the evidence compares with the guess from step 1.
 
 ## By topic
 

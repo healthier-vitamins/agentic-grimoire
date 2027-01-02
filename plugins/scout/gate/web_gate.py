@@ -1322,6 +1322,8 @@ def _write_log(fields):
     record = {
         "ts": datetime.now(UTC).isoformat(timespec="milliseconds"),
         "session_id": HOOK_EVENT.get("session_id"),
+        # set by tools/run_log.py during a web-facts run
+        **({"run_id": HOOK_EVENT["run_id"]} if HOOK_EVENT.get("run_id") else {}),
         **fields,
     }
     LOG_DIR.mkdir(parents=True, exist_ok=True)
