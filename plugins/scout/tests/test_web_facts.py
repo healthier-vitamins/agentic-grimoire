@@ -741,6 +741,14 @@ def test_a_searxng_fallback_is_logged_as_degraded(run):
     assert record["providers"]["yours"]["status"] == "ok"
 
 
+def test_a_searxng_hit_with_no_site_in_its_address_is_dropped(monkeypatch):
+    urls = ["http:///url?opi=8", "https://a.example/kettle"]
+    answer = json.dumps({"results": [{"url": url} for url in urls]})
+    monkeypatch.setattr(web_facts, "_through_gate", lambda *_: (answer, None))
+    hits, _ = web_facts.search("kettle")
+    assert [hit["url"] for hit in hits] == ["https://a.example/kettle"]
+
+
 def test_copies_of_one_arxiv_paper_count_once():
     copies = [
         "https://arxiv.org/abs/2210.03629",
