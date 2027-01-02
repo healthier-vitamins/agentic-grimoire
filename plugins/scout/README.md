@@ -18,7 +18,7 @@ works and how to change it.
 | `web-facts` | Runs many searches and page reads in one command, answers with the answer model, and prints the comparison chart. Pages that more than one search found are read first, a few sites at once and one page at a time per site. Three pipelines read at once: Neko reads what your own search found, in a private window without your accounts, scrolled to the end at a person's pace with "show more" sections opened (Crawl4AI stands in when it cannot), and Codex and Claude each read the best page that only they found | `tools/web_facts.py`, `neko/read-page.mjs` |
 | `condense-url` | Shrinks a long page with the answer model | `tools/condense_url.py` |
 | The answer model | `gemma4:12b` in Ollama, or Claude Haiku through your own `claude` login on a computer that cannot run it. `scout setup --model` chooses, `scout doctor` shows which one answers | `tools/answer_model.py` |
-| `web-log-note`, `analyze-web-logs`, `web-weekly-review` | End-of-task notes, a postmortem of one session, and the weekly review | `tools/` |
+| `web-log-note`, `analyze-web-logs`, `web-weekly-review` | An agent's notes on its reasons, a post-mortem of one run or one chat, and the weekly review | `tools/`, with `tools/run_log.py` writing each `web-facts` run's trail |
 | `scout` | Setup, sign-in and doctor | `tools/scout.py` |
 
 The commands in `bin/` are on PATH inside Claude Code. `scout setup` also puts them in
@@ -64,9 +64,26 @@ are the `SEARCH_` lines in `gate/web_gate.py`.
   for Google, and sends one notification when that happens to the same search three runs in a row.
   Claude's or Codex's search is paused for an hour when it hits its usage limit.
 - Every call is logged to `~/.claude/web-logs/web-YYYY-MM.jsonl` (Codex sessions:
-  `~/.codex/web-logs/`). The logs stay on this machine. `web-facts`' own summary lines keep each
-  query only as a short hash and each URL cut to scheme, host and path; the gate's per-call lines
-  keep the address it fetched, a search's query included.
+  `~/.codex/web-logs/`). The files stay on this machine, outside any repository. They hold your
+  search text and the addresses opened. `web-weekly-review` has Claude read them; nothing else
+  sends them anywhere.
+- A `web-facts` run also logs its steps with the questions and queries in plain text, and each
+  address cut to scheme, host and path. It leaves out the text of an item with `"native": false`, or
+  one that looks like it holds an email address or a phone number. The gate's own lines still keep
+  the full address of each call, so a Google search's text is in them.
+
+## Post-mortem
+
+```sh
+analyze-web-logs --runs                # the latest web-facts runs, with their ids
+analyze-web-logs --run last            # one run from start to end, or --run ID
+analyze-web-logs --session ID          # everything one chat did on the web, its runs and notes included
+```
+
+A run shows each search with the reason it was chosen, its wait, its tries and its hits; which
+pages were merged; the tool that read each page and what failed before it; captchas and the gate's
+refusals; and why each pipeline and the run stopped. A run that was killed outright says that no
+end was logged. Times are UTC. Add `--days 90` to look back further than 30 days.
 
 ## Updates
 

@@ -3,7 +3,7 @@
 which search finds what.
 
 Usage: web-facts ITEMS.json OUT_DIR [--pages N] [--no-compare] [--live]
-       web-facts --compare "QUERY" ["QUERY" ...] [--no-compare] [--live]
+       web-facts --compare "QUERY" ["QUERY" ...] [--why "TEXT"] [--no-compare] [--live]
        web-facts --codex-read "QUESTION" URL [URL ...]
 
 --no-compare (or --no-native) keeps every query off the Claude and Codex searches; so does
@@ -13,6 +13,8 @@ Usage: web-facts ITEMS.json OUT_DIR [--pages N] [--no-compare] [--live]
 ITEMS.json is a list like
     [{"id": "luma", "queries": ["Cafe Luma review", "\"Cafe Luma\" review complaints"],
       "ask": "What to order, what it costs, and any complaints"}]
+"why" on an item is a list with one reason per query, or one reason for all of them; --why does the
+same for --compare. It goes in the log, for a post-mortem.
 An item may add "native": false to keep its queries off the Claude and Codex searches.
 
 Discovery runs three searches at once for every query:
@@ -53,13 +55,18 @@ pages and the search snippets: a fact whose url is not in "found_by" is known on
 phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
     {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
-     "found_by": {"https://...": ["yours", "codex"]}, "neko_only": ["https://www.tripadvisor.com/..."],
+     "found_by": {"https://...": ["yours", "codex"]}, "read_by": {"https://...": "neko"},
+     "neko_only": ["https://www.tripadvisor.com/..."],
      "discovery": {"providers": {"yours": "ok", "claude": "ok", "codex": "failed"},
                    "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
                    "chart": "OUT_DIR/luma.md"}}
 Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
 queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
 (web-weekly-review) sums them.
+Every run also writes its trail there as it goes (see run_log.py): each search with its text, reason,
+wait, tries and hits, each page with the tool that read it, and why the run stopped. Its last line on
+stderr is the command that prints it. An item with "native": false, and text with an email address
+or a phone-like number, is left out of that trail.
 Every hit on a Neko-only site (such as TripAdvisor) that was still not read comes back in
 "neko_only" for an agent to open in Neko itself.
 The caller writes the opposite-view query (e.g. '"<name>" <city> review complaints'), and passes
@@ -102,6 +109,7 @@ import web_gate
 
 sys.path.append(str(SCOUT_ROOT / "tools"))  # Tether loads this file by path
 import answer_model
+import run_log
 
 # systemd services and cron often start without ~/.local/bin, where node, claude and codex can live.
 os.environ["PATH"] = os.pathsep.join(
@@ -165,6 +173,13 @@ SEARCH_NAMES = {
     "codex": "Codex's search",
 }
 TIER_LABELS = {"neko": "Google in Neko", "searxng": "SearXNG", "cache": "cache"}
+# Who reads or searches behind each gated tool, as the run's log names it.
+TOOL_READERS = {
+    "mcp__neko-browser__browser_navigate": "neko",
+    "mcp__searxng__searxng_web_search": "searxng",
+    "mcp__crawl4ai__md": "crawl4ai",
+    "WebFetch": "claude",
+}
 FLAGS = {"--no-native", "--no-compare", "--live"}
 NATIVE_CACHE = Path.home() / ".cache" / "web-cache" / "native"
 NATIVE_CACHE_HOURS = 24  # the same lifetime the gate gives a search
@@ -223,16 +238,24 @@ def main():
     if sys.argv[1] == "--codex-read":
         if len(sys.argv) < 4:
             sys.exit(__doc__)
-        print(codex_notes(question=sys.argv[2], urls=sys.argv[3:]))
+        with run_log.recorded_run("codex-read", pages=len(sys.argv[3:])):
+            print(codex_notes(question=sys.argv[2], urls=sys.argv[3:]))
         return
     if sys.argv[1] == "--compare":
-        queries = [arg for arg in sys.argv[2:] if arg not in FLAGS]
+        arguments = sys.argv[2:]
+        why = None
+        if "--why" in arguments:
+            at = arguments.index("--why")
+            why = " ".join(arguments[at + 1 : at + 2])
+            del arguments[at : at + 2]
+        queries = [arg for arg in arguments if arg not in FLAGS]
         item = {"id": "compare:" + " | ".join(queries), "queries": queries, "ask": None}
-        item = with_clean_text(item)
-        discovery = discover(item, native_off, live)
-        count_degraded_runs(discovery["providers"])
-        log_union(item, discovery, mode="compare")
-        print(comparison_chart(discovery))
+        item = with_clean_text({**item, "why": why})
+        with run_log.recorded_run("compare", searches=len(queries), live=live):
+            discovery = discover(item, native_off, live)
+            count_degraded_runs(discovery["providers"])
+            log_union(item, discovery, mode="compare")
+            print(comparison_chart(discovery))
         return
     try:
         answer_model.pick_model(answer_model.saved_choice())
@@ -245,29 +268,44 @@ def main():
     pages_per_item = (
         int(sys.argv[sys.argv.index("--pages") + 1]) if "--pages" in sys.argv else 2
     )
-    for item in items:
-        report = research_item(item, pages_per_item, native_off, live)
-        chart_path = out_dir / f"{item['id']}.md"
-        chart_path.write_text(comparison_chart(report["discovery"]), encoding="utf-8")
-        (out_dir / f"{item['id']}.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8"
-        )
-        summary = {
-            "id": item["id"],
-            "pages": len(report["pages_read"]),
-            **report["extract"],
-            "found_by": report["read_found_by"],
-            "neko_only": report["neko_only"],
-            "discovery": {
-                "providers": {
-                    name: state["status"]
-                    for name, state in report["discovery"]["providers"].items()
-                },
-                "coverage": coverage(report["discovery"]),
-                "chart": str(chart_path),
+    with run_log.recorded_run(
+        "items",
+        items=len(items),
+        searches=sum(len(item["queries"]) for item in items),
+        pages_per_item=pages_per_item,
+        live=live,
+        out_dir=str(out_dir.absolute()),
+    ) as run_id:
+        for item in items:
+            run_item(item, pages_per_item, native_off, live, out_dir, run_id)
+
+
+def run_item(item, pages_per_item, native_off, live, out_dir, run_id):
+    """Research one item, write its report and chart to `out_dir`, and print its summary line."""
+    report = research_item(item, pages_per_item, native_off, live)
+    chart_path = out_dir / f"{item['id']}.md"
+    chart_path.write_text(comparison_chart(report["discovery"]), encoding="utf-8")
+    (out_dir / f"{item['id']}.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
+    summary = {
+        "id": item["id"],
+        "pages": len(report["pages_read"]),
+        **report["extract"],
+        "found_by": report["read_found_by"],
+        "read_by": report["read_by"],
+        "neko_only": report["neko_only"],
+        "discovery": {
+            "providers": {
+                name: state["status"]
+                for name, state in report["discovery"]["providers"].items()
             },
-        }
-        print(json.dumps(summary, ensure_ascii=False), flush=True)
+            "coverage": coverage(report["discovery"]),
+            "chart": str(chart_path),
+        },
+        "run": run_id,
+    }
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
 
 
 def with_clean_text(item):
@@ -291,8 +329,15 @@ def codex_notes(question, urls):
     """Codex's own reading of each page, as one markdown section per URL."""
     if reason := native_unavailable("codex"):
         sys.exit(reason)
+
+    def read(url):
+        attempts = run_log.collect_attempts()
+        notes, reason = read_natively("codex", url, question)
+        log_read(url, "codex", attempts, notes, reason)
+        return notes, reason
+
     with ThreadPoolExecutor(NATIVE_IN_FLIGHT) as pool:
-        reads = list(pool.map(lambda url: read_natively("codex", url, question), urls))
+        reads = list(pool.map(read, urls))
     return "\n\n".join(
         f"## {url}\n{notes or f'Not read: {reason}'}"
         for url, (notes, reason) in zip(urls, reads, strict=True)
@@ -351,31 +396,30 @@ def discover(item, native_off=None, live=False):
             for query in queries:
                 if unavailable:
                     native_runs[name][query] = ([], unavailable, "unavailable", None)
+                    log_search(item, name, query, native_runs[name][query])
                 elif reason := native_refusal(item, query):
                     native_runs[name][query] = ([], reason, "skipped", None)
+                    log_search(item, name, query, native_runs[name][query])
                 else:
-                    jobs[name, query] = pool.submit(cached_native, name, query, live)
-        neko = {"down": None}  # why Google in Neko is off for the rest of this run
-        local_runs = {query: personal_search(query, neko) for query in queries}
-        for (name, query), job in jobs.items():
-            try:
-                hits, age_hours = job.result()
-                if age_hours is None:
-                    native_runs[name][query] = (hits, None, "ok", None)
-                else:
-                    native_runs[name][query] = (
-                        hits,
-                        f"cached {age_hours:.0f}h ago",
-                        "ok",
-                        "cache",
+                    jobs[name, query] = pool.submit(
+                        native_search, item, name, query, live
                     )
-            except Exception as error:  # noqa: BLE001  one failed search must not lose the others' hits
-                native_runs[name][query] = (
-                    [],
-                    f"failed: {error}"[:300],
-                    "failed",
-                    None,
-                )
+        neko = {"down": None}  # why Google in Neko is off for the rest of this run
+        local_runs = {}
+        for query in queries:
+            started = time.monotonic()
+            attempts = run_log.collect_attempts()
+            local_runs[query] = personal_search(query, neko)
+            log_search(
+                item,
+                LOCAL,
+                query,
+                local_runs[query],
+                time.monotonic() - started,
+                attempts,
+            )
+        for (name, query), job in jobs.items():
+            native_runs[name][query] = job.result()
     runs = {LOCAL: local_runs}
     runs |= {
         name: {query: native_runs[name][query] for query in queries} for name in NATIVE
@@ -389,12 +433,32 @@ def discover(item, native_off=None, live=False):
     return {"hits": hits, "providers": providers, "results": results, "dedup": dedup}
 
 
+def native_search(item, name, query, live):
+    """Claude's or Codex's search for `query`, as (hits, reason, status, tier)."""
+    started = time.monotonic()
+    try:
+        hits, age_hours = cached_native(name, query, live)
+        if age_hours is None:
+            run = (hits, None, "ok", None)
+        else:
+            run = (hits, f"cached {age_hours:.0f}h ago", "ok", "cache")
+    except Exception as error:  # noqa: BLE001  one failed search must not lose the others' hits
+        run = ([], f"failed: {error}"[:300], "failed", None)
+    log_search(item, name, query, run, time.monotonic() - started)
+    return run
+
+
 def research_item(item, pages_per_item, native_off=None, live=False):
     """Discover, read, extract. Returns
     {"hits": {"<query>": [hit from your own search]}, "discovery": <discover()>, "pages_read": [url],
-     "read_found_by": {url: [provider]}, "skipped": [{"url", "reason"}], "neko_only": [url],
+     "read_found_by": {url: [provider]}, "read_by": {url: "neko"}, "skipped": [{"url", "reason"}], "neko_only": [url],
      "extract": {"answer", "facts", "against", "found"}}
     """
+    run_log.step(
+        "Item",
+        item=_text_for_log(item, str(item["id"])),
+        ask=_text_for_log(item, item["ask"]),
+    )
     discovery = discover(item, native_off, live)
     results = discovery["results"]
     neko_sites = set(web_gate._neko_sites())
@@ -409,12 +473,25 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     for text in (*item["queries"], item["ask"]):
         stay_local = stay_local or native_refusal(item, text)
     extract = extract_answer(item["ask"], results, pages, stay_local)
+    run_log.step(
+        "Answer",
+        model=extract.get("answered_by"),
+        found=extract.get("found"),
+        facts=len(extract.get("facts") or []),
+        from_pages=len(pages),
+        error=extract.get("error"),
+    )
     found_by = {result["url"]: result["found_by"] for result in results}
     report = {
         "hits": discovery["hits"][LOCAL],
         "discovery": discovery,
         "pages_read": list(pages),
         "read_found_by": {url: found_by[url] for url in pages},
+        "read_by": {
+            result["url"]: result.get("read_by")
+            for result in results
+            if result["url"] in pages
+        },
         "skipped": skipped,
         "neko_only": neko_only,
         "extract": extract,
@@ -950,6 +1027,73 @@ def log_union(item, discovery, mode, pages_read=(), skipped=()):
     )
 
 
+def log_search(item, name, query, run, took_s=0.0, attempts=()):
+    """One finished search in the run's trail: its text, why it was chosen, its tries and its hits."""
+    hits, reason, status, tier = run
+    shown = _text_for_log(item, query)
+    run_log.step(
+        "Search",
+        search=name,
+        query=shown,
+        why=_text_for_log(item, _why_chosen(item, query)),
+        status=status,
+        answered_by=tier or name,
+        took_s=round(took_s, 1),
+        reason=reason and reason.replace(query, shown),
+        attempts=[
+            {**attempt, "why": attempt["why"].replace(query, shown)}
+            if "why" in attempt
+            else attempt
+            for attempt in attempts
+        ],
+        hits=[_url_for_log(hit["url"]) for hit in hits],
+    )
+
+
+def _why_chosen(item, query):
+    """The reason the caller gave for this query, or None.
+
+    >>> item = {"queries": ["luma review", "luma complaints"], "why": ["what regulars say", "the case against"]}
+    >>> _why_chosen(item, "luma complaints"), _why_chosen({**item, "why": "first look"}, "luma review")
+    ('the case against', 'first look')
+    """
+    why = item.get("why")
+    if not isinstance(why, list):
+        return why
+    return dict(zip(item["queries"], why, strict=False)).get(query)
+
+
+def _text_for_log(item, text):
+    """The text, unless the item or the text is private: the weekly review shows the log to Claude.
+
+    >>> _text_for_log({}, "luma review"), _text_for_log({"native": False}, "luma review")
+    ('luma review', '(left out: item sets native false)')
+    """
+    if text is None:
+        return None
+    private = native_refusal(item, text)
+    return f"(left out: {private})" if private else text
+
+
+def log_read(url, pipeline, attempts, text, reason):
+    """One page in the run's trail. Returns the tool that read it, or None."""
+    read_by = None
+    if text is not None:
+        for attempt in attempts:
+            if attempt["ok"]:
+                read_by = attempt["by"]  # the last one that worked gave the text
+    run_log.step(
+        "Read",
+        url=_url_for_log(url),
+        pipeline=pipeline,
+        read_by=read_by,
+        chars=len(text or ""),
+        reason=reason,
+        attempts=attempts,
+    )
+    return read_by
+
+
 def _hash(text):
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
@@ -1000,6 +1144,10 @@ def google_search(query):
             "Google challenge in Neko",
             f"web-facts left the tab open for you: {web_gate.NEKO_VIEWER_URL}",
         )
+        for stage in ("seen", "handed_over"):
+            run_log.step(
+                "Captcha", stage=stage, sites=["google.com"], url=_url_for_log(url)
+            )
         return [], "showed a challenge (tab left open in Neko)"
     return page["hits"], None
 
@@ -1060,11 +1208,34 @@ def read_in_pipelines(results, ask, wanted):
             for name in PROVIDERS
         ]
     pages, skipped = {}, []
-    for job in jobs:
+    for name, job in zip(PROVIDERS, jobs, strict=True):
         pipeline_pages, pipeline_skipped = job.result()
+        run_log.step(
+            "PipelineStopped",
+            pipeline=name,
+            why=_why_stopped(
+                wanted if name == LOCAL else NATIVE_PAGES_PER_ITEM,
+                len(pipeline_pages),
+                len(finds[name]),
+            ),
+        )
         pages |= pipeline_pages
         skipped += pipeline_skipped
     return pages, skipped
+
+
+def _why_stopped(wanted, pages_read, finds):
+    """
+    >>> _why_stopped(wanted=2, pages_read=2, finds=5)
+    'read the 2 it was asked for, 5 to choose from'
+    >>> _why_stopped(wanted=2, pages_read=1, finds=3)
+    'ran out: read 1 of the 3 it had, wanted 2'
+    """
+    if finds == 0:
+        return "no page for it to read"
+    if pages_read < wanted:
+        return f"ran out: read {pages_read} of the {finds} it had, wanted {wanted}"
+    return f"read the {wanted} it was asked for, {finds} to choose from"
 
 
 def _pipeline_of(result):
@@ -1100,7 +1271,17 @@ def read_first_pages(results, ask, wanted):
 
 def read_result(result, ask):
     """(page text or notes, None), or (None, why it was skipped). Neko reads what your own search
-    found, and what Codex or Claude found but could not open."""
+    found, and what Codex or Claude found but could not open. The tool that read the page goes in
+    result["read_by"], so the report can name it."""
+    attempts = run_log.collect_attempts()
+    text, reason = _read_by_finder(result, ask)
+    result["read_by"] = log_read(
+        result["url"], _pipeline_of(result), attempts, text, reason
+    )
+    return text, reason
+
+
+def _read_by_finder(result, ask):
     finder = _pipeline_of(result)
     if finder == LOCAL:
         return read_page(result["url"])
@@ -1130,7 +1311,8 @@ def codex_read(url, ask):
         "--disable", "shell_tool", "--disable", "unified_exec",
         READ_PROMPT.format(url=url, ask=ask),
     ]  # fmt: skip
-    return parse_codex_page(_run_cli(command)), None
+    with run_log.attempt("codex"):
+        return parse_codex_page(_run_cli(command)), None
 
 
 def claude_read(url, ask):
@@ -1357,6 +1539,30 @@ def _refuse_private_peer(connection):
 
 
 def _through_gate(tool_name, tool_input, fetch):
+    """_fetch_when_allowed, with its wait, time and outcome noted for the run's log."""
+    asked_at = time.monotonic()
+    fetched_at = None
+
+    def timed_fetch():
+        nonlocal fetched_at
+        fetched_at = time.monotonic()
+        return fetch()
+
+    text, reason = _fetch_when_allowed(tool_name, tool_input, timed_fetch)
+    done_at = time.monotonic()
+    waited_until = fetched_at or done_at
+    is_pdf = tool_input.get("f") == "pdf"
+    run_log.note_attempt(
+        "pdf download" if is_pdf else TOOL_READERS[tool_name],
+        waited_s=waited_until - asked_at,
+        took_s=done_at - waited_until,
+        why=reason,
+        cached=text is not None and fetched_at is None,
+    )
+    return text, reason
+
+
+def _fetch_when_allowed(tool_name, tool_input, fetch):
     """Run fetch() under the web gate as if it were that tool call.
 
     Returns (result text, None) or (None, the gate's or the fetch's reason). A cache hit
