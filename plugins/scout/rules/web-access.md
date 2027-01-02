@@ -1,8 +1,14 @@
-Browse as **one thorough person** would: pages open in Neko, a real Chrome the user can watch, and get scrolled, clicked and read at a person's pace. Use the other tools only when Neko is down, or is blocked on that page (captcha, "Request unsuccessful", Incapsula/Cloudflare challenge, empty body).
+Browse as **one thorough person** would: pages open in Neko, a real Chrome the user can watch, and get scrolled, clicked and read at a person's pace. Codex and Claude search and read beside it, each in its own pipeline. Within your own pipeline, use another tool only when Neko is down, or is blocked on that page (captcha, "Request unsuccessful", Incapsula/Cloudflare challenge, empty body).
 
 ## Searching (finding pages)
 
-Open each new question with `web-facts --compare "QUERY"` in Bash. It runs Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart of the pages they found. Claude's and Codex's searches cost the user's usage, so run it once per question, and keep a query that holds personal details out of it with `--no-compare`. Further queries on the same question take the first of these that works:
+Run each new question through **three pipelines** that each search and read on their own, so each can find what the others miss:
+
+1. **Search.** Run `web-facts --compare "QUERY"` in Bash. It gives the same query to Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart: a row per page, duplicates merged, with every search that found it under "Found by" ("Yours" is Neko). Keep this query in plain words, since the operators below are Google's.
+2. **Read, all three at once.** Read the best pages marked "Yours" in Neko, whoever else found them. Meanwhile read the best page that only Codex found with `web-facts --codex-read "QUESTION" URL [URL ...]` in the background (about 40k Codex tokens a page), and the best page that only Claude found with the built-in WebFetch. A page its finder cannot open goes to Neko.
+3. **Combine.** Merge the findings, drop repeats, and say who found each page (see "Always").
+
+Claude's and Codex's searches cost the user's usage, so run them once per question, and keep a query that holds personal details out of them with `--no-compare`. Further queries on the same question take the first of these that works:
 
 1. **Google in Neko**: on 4 test queries (2026-11-29) it beat SearXNG on 3 and tied on 1. In your own tab, call `browser_navigate` with `https://www.google.com/search?q=<query>` (papers: `https://scholar.google.com/scholar?q=<query>`). Always search by URL and never type in the search box, because only `browser_navigate` passes the gate. Read the results with `browser_evaluate`:
 
@@ -20,13 +26,15 @@ Results are links and snippets only, so read the promising ones with the steps u
 
 ## Writing queries
 
+Before the first query, read `~/.local/share/scout/current/rules/research-by-topic.md` unless the question is a single quick fact. It says where an expert looks for each kind of question (research, engineering, an error, shopping, a place, health, law, news, a company) and when the search is done. A technical question is researched as a PhD researcher or a principal architect would.
+
 One rule covers every field: **picture the page that holds the answer, then search for that page.** Ask who would publish it (the company, the regulator, a researcher, people who have done it) and what words that page would use. Plain language is fine. SearXNG gets its results from Yahoo and Yandex (tested 2026-11-29); Google blocks it.
 
 - **Query in the source's words, not the question's.** Search `standing desk randomized trial back pain`, not "are standing desks good". You usually know the field's terms already, so use them from the first search. Only when the results miss (a topic newer than your training, a local or brand-specific term) take the terms from the top results and search again.
-- **Go to the publisher.** When you know who publishes the answer, add `site:` (10 of 10 results on the site, against 2 to 5 without it). Use quotes for an exact phrase and `-word` to drop a wrong meaning that crowds the results.
+- **Go to the publisher.** When you know who publishes the answer, add `site:` (10 of 10 results on the site, against 2 to 5 without it). Use quotes for an exact phrase, `-word` to drop a wrong meaning that crowds the results, and `filetype:pdf` for reports, manuals and papers. Leave no space after an operator's colon.
 - **Follow one good source before running more searches.** A review article, an official index page or a well-sourced write-up links to the rest: read its references and what cites it. For research, find a review first (add `systematic review`, `meta-analysis` or `survey`), then follow its reference list and its "Cited by" list.
 - **When results are off, change the query.** Use different terms or name the kind of source (`review`, `official`, `forum`). Don't repeat the same query or page through weak results.
-- **For anything that changes, limit the dates**: on Google add `&tbs=qdr:d` (or `w`, `m`, `y`) to the URL; on SearXNG pass `time_range` (`day`, `week`, `month`, `year`). Also check the date on every page you cite. A fresh page beats a highly ranked old one.
+- **For anything that changes, limit the dates**: on Google add `&tbs=qdr:d` (or `w`, `m`, `y`) to the URL, or `after:2025-06-01` and `before:2026-01-01` to the query; on SearXNG pass `time_range` (`day`, `week`, `month`, `year`). Also check the date on every page you cite. A fresh page beats a highly ranked old one.
 - **Read laterally before you trust a source** (SIFT): stop; investigate who runs the site by searching for it, not by reading its About page; find better coverage; trace quotes, numbers and photos to the original. Prefer the primary source (the company's own page, the regulator, the paper) over a page that summarises it.
 - **Search for the opposite view before you conclude.** Run one query aimed at the case against your answer (`criticism`, `problems with`, `failed to replicate`, the rival product's name). Report what it found, even when it found nothing.
 - **Check that a number answers the exact question.** Read it on the page, not in the snippet: same place, same year, same unit, same thing measured. A figure for New York City is not the figure for New York State. If two sources disagree widely, say so and trace both.
@@ -38,7 +46,7 @@ For deep research (a literature review, a comparison of many options, any task w
 
 ## Reading a page
 
-Every link opens in Neko first, whichever search found it. Move down this list only when Neko is down or blocked on the page:
+Links from your own searches, and addresses the user gave you, open in Neko first. Move down this list only when Neko is down or blocked on the page:
 
 1. **Neko browser MCP** (`mcp__neko-browser__*`), patchright-mcp driving a real headful Google Chrome in the `neko` Docker container. Open the page with `browser_navigate` in your own tab, then scroll to its end and read the whole text in one `browser_run_code` call, since prices, reviews and listings often load only on scroll:
 
@@ -58,7 +66,7 @@ Every link opens in Neko first, whichever search found it. Move down this list o
    For a list that scrolls in a panel of its own, such as a map's results, move the mouse over the panel first and watch the panel's `scrollTop` instead.
 2. **Crawl4AI MCP** (`mcp__crawl4ai__*`), a local Docker server at `localhost:11235`. Use the `md` tool with `f: "fit"`. If `fit` returns empty or near-empty text, retry the same URL with `f: "raw"`: `fit`'s cleanup sometimes deletes a page's whole content, and `raw` keeps everything. Never use `f: "llm"`: it drops content in Crawl4AI 0.9.5. It does not scroll, so say when prices or reviews may be missing.
 3. **TinyFish fetch** (`mcp__claude_ai_TinyFish__fetch_content`), free and remote. Use it for public pages only: the URL is sent to a third party.
-4. **The search that found it**: for a link only Codex found, `web-facts --codex-read "QUESTION" URL [URL ...]` in Bash, about 40k Codex tokens a page. For any other link, the built-in WebFetch.
+4. **Built-in WebFetch**.
 
 ### Scouring a site
 
@@ -87,7 +95,7 @@ A web result over 30,000 characters arrives cut to its first 20,000, under a hea
 
 If a page is very large (tens of thousands of characters), shrink it before reading it by running `condense-url URL "what to keep"` in Bash. It uses Crawl4AI plus the answer model (`gemma4:12b` in Ollama, or Claude Haiku where that is not set up), and takes about a minute.
 
-When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), reads the pages that more than one search found first, side by side in signed-out Neko windows scrolled at a person's pace (the readers above stand in for what Neko can't open), and answers with the answer model, and prints one short line per item plus a chart of which search found what. Allow up to 2 minutes an item: run more than one item in the background. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
+When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), reads the pages that more than one search found first, in the three pipelines at once (yours in signed-out Neko windows scrolled at a person's pace, and the best page that only Codex or only Claude found by its finder), and answers with the answer model, and prints one short line per item plus a chart of which search found what. Allow up to 2 minutes an item: run more than one item in the background. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
 
 If the URL is already raw Markdown or a PDF (a docs page ending in `.md`, an arXiv PDF), Neko's viewer adds nothing: fetch the file with `curl -sL URL` in Bash, and use `pdftotext` on a downloaded PDF. If the site refuses curl, open the PDF in Neko and fetch it from inside the page, as below.
 
@@ -127,4 +135,4 @@ Tiers: `searxng`, `crawl4ai`, `neko`, `tinyfish`, `websearch`, `webfetch`, `cond
 
 - Do not use Firecrawl.
 - Tell the user which tool provided the answer whenever a fallback was used.
-- End every answer that used the web with a `Sources:` section listing each page the answer relies on as a markdown link (`[title](URL)`), the way built-in WebSearch does, followed by a short note of what that page supplied (e.g. "`[Example Clinic](URL)`: opening hours, walk-in policy, fees"). Mark pages known only from a search snippet as "(snippet only)", and say which claims, if any, came from no source.
+- End every answer that used the web with a `Sources:` section listing each page the answer relies on as a markdown link (`[title](URL)`), the way built-in WebSearch does, followed by a short note of what that page supplied (e.g. "`[Example Clinic](URL)`: opening hours, walk-in policy, fees"). Name the searches that found each page, such as "(found by Neko and Codex)". Mark pages known only from a search snippet as "(snippet only)", and say which claims, if any, came from no source.

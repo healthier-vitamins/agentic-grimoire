@@ -430,33 +430,49 @@ def test_a_native_search_does_not_wait_on_the_callers_open_stdin():
             caller.stdin.close()
 
 
-def test_a_page_neko_and_crawl4ai_cannot_open_goes_to_the_search_that_found_it(
-    run, monkeypatch
-):
-    pages_seen = {}
+def test_each_search_reads_its_own_finds_and_all_three_read_at_once(run, monkeypatch):
+    all_open = threading.Barrier(3, timeout=5)
+
+    def reader(name):
+        def read(url, ask=None):
+            all_open.wait()
+            return f"{name} read it", None
+
+        return read
+
+    monkeypatch.setattr(web_facts, "read_page", reader("neko"))
     monkeypatch.setattr(
         web_facts,
-        "extract_answer",
-        lambda ask, results, pages, stay_local: pages_seen.update(pages) or {},
+        "NATIVE_READERS",
+        {name: reader(name) for name in ("codex", "claude")},
     )
-    run(item={**ITEM, "queries": ["luma review"]})
-    assert all(text.startswith("page text") for text in pages_seen.values())
-    assert "https://claude.example/n" in pages_seen
+    results = [
+        {"url": "shared", "found_by": ["yours", "codex", "claude"]},
+        {"url": "both", "found_by": ["codex", "claude"]},
+        {"url": "second codex page", "found_by": ["codex"]},
+        {"url": "claude's", "found_by": ["claude"]},
+    ]
+    assert web_facts.read_in_pipelines(results, "how", wanted=1) == (
+        {
+            "shared": "neko read it",
+            "both": "codex read it",
+            "claude's": "claude read it",
+        },
+        [],
+    )
+
+
+def test_neko_reads_a_page_its_finder_could_not_open(monkeypatch):
+    def closed(url, ask):
+        raise RuntimeError("the page did not open")
+
+    monkeypatch.setattr(web_facts, "NATIVE_READERS", {"codex": closed})
+    monkeypatch.setattr(web_facts, "read_page", lambda url: ("in neko", None))
+    result = {"url": "https://a.example", "found_by": ["codex"]}
+    assert web_facts.read_result(result, "how") == ("in neko", None)
     monkeypatch.setattr(web_facts, "read_page", lambda url: (None, "empty page"))
-    pages_seen.clear()
-    report, _ = run(item={**ITEM, "queries": ["luma review"]})
-    assert pages_seen["https://claude.example/n"] == "claude notes"
-    assert {
-        "url": "https://www.luma.example/guide?utm_source=x",
-        "reason": "empty page",
-    } in report["skipped"]
-    pages_seen.clear()
-    run(
-        item={**ITEM, "queries": ["luma complaints"]},
-        google_search=lambda q: ([], None),
-        claude=lambda q: [],
-    )
-    assert pages_seen == {"https://codex.example/c": "codex notes"}
+    text, reason = web_facts.read_result(result, "how")
+    assert text is None and "did not open" in reason and "empty page" in reason
 
 
 def test_pages_open_together_and_a_later_one_replaces_a_failure(monkeypatch):
