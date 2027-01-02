@@ -213,9 +213,8 @@ def test_a_challenge_page_stops_the_script_and_starts_the_captcha_flow(tmp_path)
 
 @needs_live_neko
 def test_a_script_never_holds_another_drivers_tab(tmp_path):
-    """Another driver's page is never gated. It can still wait for the script's current
-    hold to end, because every patchright client intercepts every tab. The bound is a site gap
-    (up to 8 s) plus the page load: 7.3 to 11.0 s in seven runs on 2026-12-28."""
+    """Another driver's page is never gated, and never waits for the script's turn: the script
+    asks for it before Chrome sends anything. The bound is a page load, under the shortest site gap."""
     other_driver = McpServer()
     try:
         other_driver.call("browser_tabs", {"action": "new"})
@@ -233,4 +232,4 @@ def test_a_script_never_holds_another_drivers_tab(tmp_path):
         other_driver.close()
     urls = [line.get("url", "") for line in gate_lines(tmp_path, "toolu_test_")]
     assert not any("other-driver" in url for url in urls), urls
-    assert took < 15, f"the other driver's page took {took:.1f} s"
+    assert took < 5, f"the other driver's page took {took:.1f} s"

@@ -72,10 +72,11 @@ LEARNED_ON = re.compile(r"# learned (\d{4}-\d\d-\d\d)")
 
 # The pace of one person with a few tabs open, the same in every session: several sites may load at
 # once, but each site sees one page at a time.
-SEARCH_GAP_SECONDS = (6.0, 10.0)
-SEARCH_IN_FLIGHT = 2
-SEARCH_BURST = 30
-SEARCH_REFILL_SECONDS = 20.0  # at most 180 searches an hour after the burst
+# Google showed a captcha after some 32 searches in 15 minutes (2027-01-02); this allows about 24.
+SEARCH_GAP_SECONDS = (8.0, 20.0)
+SEARCH_IN_FLIGHT = 1
+SEARCH_BURST = 8
+SEARCH_REFILL_SECONDS = 55.0  # under MAX_WAIT_SECONDS: a lone search waits its turn
 SITE_GAP_SECONDS = (6.0, 14.0)
 SITE_IN_FLIGHT = 1
 ALL_READS_GAP_SECONDS = (2.0, 2.0)
@@ -146,12 +147,18 @@ WARDEN_START_SECONDS = 5
 WARDEN_NOTE_END = "\n<<end of note>>\n"  # neko_warden.mjs writes the same
 # Playwright's page.goto gives up after 30 s, so a held page load waits less than that.
 GOTO_MAX_WAIT_SECONDS = 25
-# Prepended to an allowed script: it tells the warden (listening on PORT) the tab's id.
+# Prepended to an allowed script: it tells the warden (listening on PORT) the tab's id, and makes
+# page.goto ask for its turn before it sends anything. A load held in Chrome would also hold up
+# every other driver's tab, since each patchright client waits on requests from all tabs.
 OWN_TAB_PREAMBLE = (
     "const webGateCdp = await page.context().newCDPSession(page);"
     " const { targetInfo: webGateTab } = await webGateCdp.send('Target.getTargetInfo');"
     " await webGateCdp.detach();"
     " await page.request.post('http://127.0.0.1:PORT/own', { data: webGateTab.targetId });"
+    " const webGateGoto = page.goto;"
+    " page.goto = async (url, options) => {"
+    " await page.request.post('http://127.0.0.1:PORT/admit', { data: String(url), timeout: 0 });"
+    " return webGateGoto.call(page, url, options); };"
 )
 # Ways a run_code script could reach the web without the browser (see script_trick).
 SCRIPT_TRICKS = [
@@ -384,7 +391,8 @@ def before_run_code(tool_input, tool_use_id):
             "this script opens.",
             "updatedInput": {
                 **tool_input,
-                "code": f"async (page) => {{ {preamble} return await ({code})(page); }}",
+                "code": f"async (page) => {{ {preamble} try {{ return await ({code})(page); }}"
+                " finally { page.goto = webGateGoto; } }",
             },
         }
     }
@@ -1096,9 +1104,9 @@ def _search_ready_at(state):
     """When the search budget next holds a whole search.
 
     The budget starts full at SEARCH_BURST and refills one search every
-    SEARCH_REFILL_SECONDS, so a burst runs at the 6-10 s gap and a long run
-    settles to one search per 20 s instead of stopping when an hourly count
-    fills. Example: {"tokens": 0.25, "at": 100.0} is ready at 115.0.
+    SEARCH_REFILL_SECONDS, so a burst runs at the SEARCH_GAP_SECONDS pace and a long run
+    settles to one search per refill instead of stopping when an hourly count
+    fills. Example: {"tokens": 0.2, "at": 100.0} is ready at 144.0.
     """
     tokens, counted_at = _search_tokens(state, _clock())
     return counted_at + max(0.0, 1 - tokens) * SEARCH_REFILL_SECONDS
