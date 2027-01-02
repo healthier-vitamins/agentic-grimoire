@@ -22,11 +22,11 @@ Claude's and Codex's searches cost the user's usage, so run them once per questi
 2. **SearXNG MCP** (`mcp__searxng__*`), a local metasearch server at `localhost:8888`. Use it when Neko is unavailable, when Google shows a challenge, and in an agent that has no Neko connection of its own. In the main session the web gate refuses it at any other time. It returns links and snippets only. A result that reports rate-limited or suspended engines but still has useful links is fine; it is not a reason to fall back.
 3. **Built-in WebSearch**: use it when both fail or return nothing useful.
 
-Results are links and snippets only, so read the promising ones with the steps under "Reading a page". Run one search at a time, on any engine: the gate allows 8 close together, then about one a minute, because Google answers a faster run with a captcha.
+Results are links and snippets only, so read the promising ones with the steps under "Reading a page". Run one search at a time, on any engine. The gate allows 4, each 20 to 45 s apart, then one every 2 minutes, because Google answers a faster run with a captcha. So make each query count, and read and follow links between searches.
 
 ## Writing queries
 
-Before the first query, read `~/.local/share/scout/current/rules/research-by-topic.md` unless the question is a single quick fact. It says where an expert looks for each kind of question (research, engineering, an error, shopping, a place, health, law, news, a company) and when the search is done. A technical question is researched as a PhD researcher or a principal architect would.
+**Strategy comes before wording.** Before the first query, read `~/.local/share/scout/current/rules/research-by-topic.md` and work through its loop, unless the question is a single quick fact. It covers framing the question, learning the field's words, choosing where to look, re-aiming after each source and knowing when to stop, then how experts work in each topic. A technical question is researched as a PhD researcher or a principal architect would.
 
 One rule covers every field: **picture the page that holds the answer, then search for that page.** Ask who would publish it (the company, the regulator, a researcher, people who have done it) and what words that page would use. Plain language is fine. SearXNG gets its results from Yahoo and Yandex (tested 2026-11-29); Google blocks it.
 
@@ -40,11 +40,6 @@ One rule covers every field: **picture the page that holds the answer, then sear
 - **Read laterally before you trust a source** (SIFT): stop; investigate who runs the site by searching for it, not by reading its About page; find better coverage; trace quotes, numbers and photos to the original. Prefer the primary source (the company's own page, the regulator, the paper) over a page that summarises it.
 - **Search for the opposite view before you conclude.** Run one query aimed at the case against your answer (`criticism`, `problems with`, `failed to replicate`, the rival product's name). Report what it found, even when it found nothing.
 - **Check that a number answers the exact question.** Read it on the page, not in the snippet: same place, same year, same unit, same thing measured. A figure for New York City is not the figure for New York State. If two sources disagree widely, say so and trace both.
-
-For deep research (a literature review, a comparison of many options, any task with more than about 10 searches), two more (added 2026-12-01, on trial):
-
-- **Split the question into its concepts first**, and search each one in its own terms before combining them. "How to evaluate LLM agents on long tasks" has three: evaluation method, agents, long-horizon tasks.
-- **Keep a list of the searches you ran** and what each returned, so none repeats and the answer can say what was searched.
 
 ## Reading a page
 
@@ -97,7 +92,7 @@ A web result over 30,000 characters arrives cut to its first 20,000, under a hea
 
 If a page is very large (tens of thousands of characters), shrink it before reading it by running `condense-url URL "what to keep"` in Bash. It uses Crawl4AI plus the answer model (`gemma4:12b` in Ollama, or Claude Haiku where that is not set up), and takes about a minute.
 
-When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), reads the pages that more than one search found first, in the three pipelines at once (yours in signed-out Neko windows scrolled at a person's pace, and the best page that only Codex or only Claude found by its finder), and answers with the answer model, and prints one short line per item plus a chart of which search found what. Allow up to 2 minutes an item: run more than one item in the background. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
+When the same question runs over many items (places, products, papers), run `web-facts ITEMS.json OUT_DIR` in Bash instead of searching and reading each page yourself. It runs your own search (Google in Neko, or SearXNG when Neko is down or Google shows a challenge) and Claude's and Codex's native search at once, merges the hits (one entry per page, each search's rank kept), reads the pages that more than one search found first, in the three pipelines at once (yours in signed-out Neko windows scrolled at a person's pace, and the best page that only Codex or only Claude found by its finder), and answers with the answer model, and prints one short line per item plus a chart of which search found what. Allow up to 2 minutes an item, plus 2 minutes for every query past the first 4, and give the command a timeout that long: run more than one item in the background. Pass `--no-native` or set `"native": false` on an item to keep its queries local. Page text never enters your context. `web-facts` with no arguments shows the input format.
 
 If the URL is already raw Markdown or a PDF (a docs page ending in `.md`, an arXiv PDF), Neko's viewer adds nothing: fetch the file with `curl -sL URL` in Bash, and use `pdftotext` on a downloaded PDF. If the site refuses curl, open the PDF in Neko and fetch it from inside the page, as below.
 

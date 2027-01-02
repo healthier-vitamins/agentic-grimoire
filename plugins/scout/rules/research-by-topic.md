@@ -1,6 +1,25 @@
-# Research by topic
+# Research strategy
 
-How an expert in each field looks things up. Find the topic that fits the question, and follow its section on top of the query rules in `web-access.md`. A question that spans two topics takes both. Name the topic you chose in the answer only when the user could have meant another.
+How expert searchers work, first for any question, then by topic. Operators and query wording are in `web-access.md`; they matter less than what is here.
+
+## The strategy
+
+Expert searching is a loop. The question itself changes as you read, and the answer is gathered a piece at a time from several places (Bates, "berrypicking", 1989). Run this loop for anything beyond a quick fact:
+
+1. **Frame it.** Write the question in one sentence, the decision it serves, and what evidence would settle it. Split it into its concepts. Write down your best guess now, so it cannot drift to fit what you find (Russell, *The Joy of Search*).
+2. **Learn the field's words.** Run one short, broad query and read an overview: a survey, a handbook chapter, a standard's introduction. List the terms insiders use, older names, and the name a neighbouring field gives the same thing, along with the people, venues and projects that keep coming up.
+3. **Choose the place.** Ask who would have had to write the answer down, and where it is kept: a paper index, a register, a standards body, an issue tracker, an archive, a dataset. Search there before the open web.
+4. **Go broad, then narrow.** Start with the most specific essential concept alone, and add one concept at a time until the results are few enough to scan (Bramer, 2018). Leave your guess out of the query: `golden retriever weight`, not `golden retriever 85 pounds`, which finds pages that agree with you (Russell).
+5. **Re-aim after each good source.** Note what it changed: a new term, a name, a sharper question. Build the next query from that. After two misses, change the kind of move: a broader term, a narrower one, a sibling, the opposite, or another place.
+6. **Leave the search box.** From one good source, follow its references, the later work that cites it, its author's other work, and the rest of its venue. In one audit of 495 sources behind a large review, following references found 51%, and the planned database and hand searches 30% (Greenhalgh and Peacock, 2005). It also spends no Google search, and the gate allows few.
+7. **Try to break the answer.** Search for the case against it, and confirm each key claim in two sources that did not copy each other.
+8. **Stop on purpose.** Stop when new sources repeat what you have, every concept has evidence, and step 7 is done. If a gap remains, name it in the answer with where you looked.
+
+Keep a log as you go: each search and place tried, what it returned, and leads not yet followed. The answer says how the evidence compares with the guess from step 1.
+
+## By topic
+
+Find the topic that fits, and use its section or row in steps 3 to 8. A question that spans two topics takes both.
 
 | The question is about | Go to first | Done when |
 |---|---|---|
@@ -18,9 +37,9 @@ How an expert in each field looks things up. Find the topic that fits the questi
 
 Work as a PhD researcher reviewing the literature:
 
-1. **Pin the question.** Split it into concepts, and write down what evidence would settle it.
-2. **Build a start set.** On Google Scholar, find a recent survey or systematic review, and three to five key papers from different groups.
-3. **Snowball** (Wohlin, 2014). Follow each paper's references back and its "Cited by" list forward, until a round adds nothing that changes the answer.
+1. **Build a start set.** On Google Scholar, find a recent survey or systematic review. With none, take three to five recent papers from different groups and read their related-work sections (Keshav, 2007).
+2. **Find the centre of the field.** The papers they all cite and the authors who recur are the key ones. Check what those authors, and the venues they publish in, have put out recently.
+3. **Snowball** (Wohlin, 2014). Follow each key paper's references back and its "Cited by" list forward, until a round adds nothing that changes the answer.
 4. **Read in passes** (Keshav, 2007). Skim every candidate's abstract, headings and conclusion. Read the method and results of those that bear on the question. For a paper the answer rests on, check its data, baselines, sample size and stated limits.
 5. **Weigh it.** For each claim, note the setting it was shown in, the size of the effect, whether others repeated it, and whether it is peer reviewed or a preprint.
 
@@ -30,10 +49,10 @@ Done when the answer says what is settled, what is contested and what nobody has
 
 Work as a principal architect who will have to run the result:
 
-1. **Constraints first.** Scale, latency, consistency, security, budget, the team's skills and the stack already in place. State the ones you had to assume.
+1. **Constraints and precedent.** Scale, latency, consistency, security, budget, the team's skills and the stack already in place. State the ones you had to assume. Look in the project's own history, decision records and issues for how a similar choice was made before, and why.
 2. **Primary sources.** The official documentation for the version in use, the specification or RFC, the source code and release notes, and the maintainers' design documents.
-3. **Production experience.** Engineering blogs, conference talks and public postmortems from teams of a similar size. Treat a vendor's benchmark as a claim until its method is shown.
-4. **Alternatives.** Compare at least two real options and the option of changing nothing. For each, search for how it fails: `<name> postmortem`, `<name> limitations`, `migrating away from <name>`.
+3. **Production experience.** Find how three teams of a similar size solved the same problem recently, and why they chose it (Larson, *Crafting Engineering Strategy*): engineering blogs, conference talks, public postmortems, and practitioners' own accounts in issues and forums, which are often franker. Treat a vendor's benchmark as a claim until its method is shown.
+4. **Alternatives.** Hold the verdict until the options are laid out, since the first approach you think of, and the one in fashion, pull hardest. Compare at least two real options and the option of changing nothing. For each, search for how it fails: `<name> postmortem`, `<name> limitations`, `migrating away from <name>`.
 5. **Decide.** Give a recommendation, what it gives up, how it fails, how hard it is to undo, and the cheapest test of the riskiest assumption.
 
-Done when every option has a source for its strongest point and its worst failure, and the answer names what would change the decision.
+Done when every option has a source for its strongest point and its worst failure, and the answer names what would change the decision. If the research changed none of your starting beliefs, look once more for what you missed.
