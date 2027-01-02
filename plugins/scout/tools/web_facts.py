@@ -65,7 +65,7 @@ read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON l
                    "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
                    "chart": "OUT_DIR/luma.md"}}
 Both modes write one "SearchUnion" line per item to the web log (~/.claude/web-logs/), with
-queries and item ids hashed and URLs cut to scheme, host and path; the weekly review
+queries and item ids hashed and URLs cut to what names the page (see _url_for_log); the weekly review
 (web-weekly-review) sums them.
 Every run also writes its trail there as it goes (see run_log.py): each search with its text, reason,
 wait, tries and hits, each page with the tool that read it, and why the run stopped. Its last line on
@@ -209,6 +209,12 @@ SUMMARY_CHARS = 3_000
 LEADS_SHOWN = 3
 LEAD_CHARS = 200
 TERMS_FROM = ("question", "memory", "page")
+# The query parameters that name a page, and the short values they hold: a token is longer.
+PAGE_ID_PARAM = re.compile(
+    r"^(id|v|p|pid|tid|item|article|story|doi|isbn|asin|page)$", re.IGNORECASE
+)
+PAGE_ID = re.compile(r"[\w.-]{1,12}")
+CLAIMED = "claimed"  # the basis of a fact the page states without showing why
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 PHONE_LIKE = re.compile(r"\+?\d[\d \-]{7,}\d")
 YEAR = re.compile(r"(19|20)\d\d")
@@ -231,9 +237,12 @@ EXTRACT_PROMPT = (
     "You answer a question about one place or thing using only the web pages given. "
     "Never invent anything. Reply with JSON: "
     '{"answer": "2-4 sentences answering the question", '
-    '"facts": [{"fact": "one specific fact: price, dish, hours, rating", "url": "page it came from"}], '
-    '"against": "complaints or warnings found, with their url, or null", '
-    '"gaps": ["each part of the question these pages leave unanswered, or disagree on"], '
+    '"facts": [{"fact": "one specific fact: price, dish, hours, rating", "url": "page it came from", '
+    '"basis": "measured if the page shows a study, test or data for it, official if the page belongs '
+    "to whoever decides it (a shop's own price, a regulator's rule), firsthand if a person tells their "
+    'own experience, else claimed"}], '
+    '"against": "complaints, warnings or evidence against the answer, with their url, or null if none is about the question", '
+    '"gaps": ["each part of the question these pages leave unanswered, disagree on, or answer without evidence"], '
     '"found": true if the text is about this item, else false}'
 )
 
@@ -343,6 +352,7 @@ def codex_notes(question, urls):
     """Codex's own reading of each page, as one markdown section per URL."""
     if reason := native_unavailable("codex"):
         sys.exit(reason)
+    run_log.step("Item", item="codex-read", ask=_text_for_log({}, question))
 
     def read(url):
         attempts = run_log.collect_attempts()
@@ -487,13 +497,18 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     for text in (*item["queries"], item["ask"]):
         stay_local = stay_local or native_refusal(item, text)
     extract = extract_answer(item["ask"], pages, stay_local)
+    extract["gaps"] = [
+        *(extract.get("gaps") or []),
+        *claimed_only(extract.get("facts") or []),
+        *unread_searches(item["queries"], results, pages),
+    ]
     run_log.step(
         "Answer",
         model=extract.get("answered_by"),
         found=extract.get("found"),
         facts=len(extract.get("facts") or []),
         from_pages=len(pages),
-        gaps=[_text_for_log(item, str(gap)) for gap in extract.get("gaps") or []],
+        gaps=[_text_for_log(item, str(gap)) for gap in extract["gaps"]],
         unsupported=len(extract.get("unsupported") or []),
         error=extract.get("error"),
     )
@@ -1117,13 +1132,28 @@ def _hash(text):
 
 
 def _url_for_log(url):
-    """Scheme, host and path only: query strings can carry personal data.
+    """Scheme, host, path and the parameters that name the page. A query string can carry a token or
+    personal data, so the other parameters leave only a short fingerprint that tells two pages apart.
 
-    >>> _url_for_log("https://a.com/p?email=x@y.z#top")
-    'https://a.com/p'
+    >>> _url_for_log("https://a.com/item?id=4242&utm_source=z#top")
+    'https://a.com/item?id=4242'
+    >>> _url_for_log("https://a.com/p?email=x@y.z"), _url_for_log("https://a.com/p?email=q@y.z")
+    ('https://a.com/p?~0b6e', 'https://a.com/p?~93a0')
     """
     parts = urllib.parse.urlsplit(url)
-    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    kept, hidden = [], []
+    for name, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+        if web_gate.TRACKING_PARAM.match(name) or COSMETIC_PARAM.match(name):
+            continue
+        if PAGE_ID_PARAM.match(name) and PAGE_ID.fullmatch(value):
+            kept.append(f"{name}={value}")
+        else:
+            hidden.append(f"{name}={value}")
+    if hidden:
+        kept.append(f"~{_hash('&'.join(hidden))[:4]}")
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, "&".join(kept), "")
+    )
 
 
 def personal_search(query, neko):
@@ -1667,6 +1697,40 @@ def _split_by_support(facts, pages):
         else:
             unsupported.append(fact)
     return supported, unsupported
+
+
+def claimed_only(facts):
+    """One gap naming the facts their page only claims. The answer model often calls a question
+    settled by such a page, so this does not rest on its own list of gaps.
+
+    >>> claimed_only([{"fact": "costs $12", "basis": "official"}, {"fact": "lasts 8 years", "basis": "claimed"}])
+    ['only claimed, with no data, official source or first-hand account shown: lasts 8 years']
+    """
+    claimed = [str(fact.get("fact")) for fact in facts if fact.get("basis") == CLAIMED]
+    if not claimed:
+        return []
+    return [
+        "only claimed, with no data, official source or first-hand account shown: "
+        + "; ".join(claimed)
+    ]
+
+
+def unread_searches(queries, results, pages):
+    """One gap for each search none of whose pages was read.
+
+    >>> results = [{"url": "https://a.com/", "hits": [{"query": "price"}]}, {"url": "https://b.com/", "hits": [{"query": "lifespan"}]}]
+    >>> unread_searches(["price", "lifespan"], results, {"https://a.com/": "text"})
+    ['no page was read from the search: lifespan']
+    """
+    covered = set()
+    for result in results:
+        if result["url"] in pages:
+            covered.update(hit["query"] for hit in result["hits"])
+    return [
+        f"no page was read from the search: {query}"
+        for query in queries
+        if query not in covered
+    ]
 
 
 def unread_leads(results, pages):

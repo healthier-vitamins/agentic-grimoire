@@ -189,3 +189,25 @@ def test_an_agents_notes_show_in_its_chat(logs, tmp_path):
     assert "NOTE     trying the register" in lines[0]
     assert lines[0].endswith("(terms from: memory)")
     assert "two sources agree" in lines[1]
+
+
+def test_a_chat_shows_the_pages_its_neko_scripts_opened(logs):
+    gate = web_facts.web_gate
+    gate._write_log(
+        {
+            "event": "PreToolUse",
+            "session_id": "chat-1",
+            "tool_use_id": "t9",
+            "tier": "neko",
+        }
+    )
+    opened = gate.describe_call(
+        gate.NAVIGATE_TOOL, {"url": "https://luma.example/menu"}
+    )
+    gate.HOOK_EVENT["session_id"] = "chat-1"
+    gate._log("Gate", "t9#1", opened, decision="passed", waited_s=0.1, url=opened.url)
+    gate.HOOK_EVENT.clear()
+    lines = analyze_web_logs.session_timeline(logs(), "chat-1")
+    assert any(
+        line.endswith("script opens https://luma.example/menu") for line in lines
+    )

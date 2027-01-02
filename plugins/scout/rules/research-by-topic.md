@@ -16,9 +16,9 @@ Expert searching is a loop. The question itself changes as you read, and the ans
 6. **Spot the gaps after each round.** List what no page you read supports yet, where sources disagree, and which expert's question is still open. Search next only for those, with the terms, names and sharper question the last sources gave you. After two misses, change the kind of move: a broader term, a narrower one, a sibling, the opposite, or another place.
 7. **Leave the search box.** From one good source, follow its references, the later work that cites it, its author's other work, and the rest of its venue. In one audit of 495 sources behind a large review, following references found 51%, and the planned database and hand searches 30% (Greenhalgh and Peacock, 2005). It also spends no Google search, and the gate allows few.
 8. **Try to break the answer.** Search for the case against it, and confirm each key claim in two sources that did not copy each other.
-9. **Stop on purpose.** Stop when new sources repeat what you have, the gap list is empty or no longer changes the answer, and step 8 is done. If a gap remains, name it in the answer with where you looked.
+9. **Stop on purpose.** Stop when new sources repeat what you have, the gap list is empty or no longer changes the answer, and step 8 is done. If a gap remains, name it in the answer with where you looked. Say there too whether the evidence confirmed or changed your guess from step 1.
 
-Keep a log as you go with `web-log-note --step`: each search and place tried and why, what it returned, and leads not yet followed. The answer says how the evidence compares with the guess from step 1.
+Keep a log as you go with `web-log-note --step`: each search and place tried and why, what it returned, and leads not yet followed.
 
 ## By topic
 

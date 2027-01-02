@@ -18,6 +18,7 @@ LOG_DIR = (
     / (".codex" if os.environ.get("SCOUT_HOST") == "codex" else ".claude")
     / "web-logs"
 )
+MAX_STEP_CHARS = 1500  # the first note holds terms and three drafts
 
 parser = argparse.ArgumentParser(
     description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -57,7 +58,7 @@ record = {
 if args.step:
     record |= {
         "event": "StepNote",
-        "note": args.step[:500],
+        "note": args.step[:MAX_STEP_CHARS],
         "terms_from": args.terms_from,
     }
 else:
