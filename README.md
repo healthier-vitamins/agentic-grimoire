@@ -190,8 +190,8 @@ Optional; not installed by the default command.
 ## Scout: your own web search
 
 Optional plugin. Scout gives Claude Code and Codex a web search stack that runs on your machine:
-Google in a real Chrome you can watch and sign in to (Neko), with SearXNG as the fallback, Crawl4AI
-to read pages, and a gate that paces every call, caches results and logs them. It installs on its
+Google and every page read in a real Chrome you can watch and sign in to (Neko), at a person's pace,
+with SearXNG and Crawl4AI as the fallbacks, and a gate that paces every call, caches results and logs them. It installs on its
 own, without the grimoire or personal skills.
 
 **Pairs with Familiar.** `familiar` looks for scout's `web-facts` command. With scout installed,

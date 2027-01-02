@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // One page read in Neko, for scripts whose plain readers could not open it.
 // Usage: node read-page.mjs URL BLOCK_SIGNAL   (BLOCK_SIGNAL: the web gate's pattern for a block page)
-// Prints {"text", "url"}, the text read after scrolling to the end; or {"pdf": "<base64>", "url"} when the address holds a PDF.
+// Prints {"text", "url"}, the text read after scrolling to the end at a person's pace, with its
+// "show more" sections opened; or {"pdf": "<base64>", "url"} when the address holds a PDF.
 //
 // The page opens in a private window of its own, with no cookies: Neko's normal window holds the
 // owner's signed-in accounts, and the address may come from a page or a caller that nobody vetted.
@@ -11,14 +12,17 @@
 
 import dns from "node:dns/promises";
 import net from "node:net";
+import humanPace from "./human-pace.cjs";
+
+const { REACTION_MS, SCREEN_PX, pause, scrollByHand } = humanPace;
 
 const CDP = process.env.SCOUT_CDP ?? "http://127.0.0.1:9222"; // a test points it elsewhere
 const WAIT_MS = 25_000; // a "checking your browser" page often lets Chrome through in 5 to 10 s
 const POLL_MS = 750;
 const MIN_TEXT_CHARS = 200; // less is a page still loading, or one with nothing to read
 const LOGIN_WALL = /log ?in required|(log|sign) ?in to (continue|view|see)/i; // tested on a short page only
-const SCROLL_MS = 15_000; // an endless feed never stops growing
-const SCROLL_PAUSE_MS = 500;
+const SCROLL_MS = 70_000; // about 30 screens; an endless feed never stops growing
+const MAX_SECTIONS_OPENED = 8;
 const QUIET_SCROLLS = 3; // a section can take a second or two to arrive after it scrolls into view
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const [url, blockSignal] = process.argv.slice(2);
@@ -90,10 +94,10 @@ const READ_PAGE = `({
 // Reviews and listings often load only when they scroll into view, and a map's results scroll in
 // a panel of their own. Panels on screen go first: once the page moves on, they are out of view.
 // True when something moved.
-const SCROLL_DOWN = `(() => {
-  const moveDown = (box, screenHeight) => {
+const scrollDown = (pixels) => `(() => {
+  const moveDown = (box) => {
     const before = box.scrollTop;
-    box.scrollBy({ top: screenHeight * 0.9, behavior: "instant" });
+    box.scrollBy({ top: ${pixels}, behavior: "instant" });
     return box.scrollTop > before;
   };
   let hasMoved = false;
@@ -101,9 +105,26 @@ const SCROLL_DOWN = `(() => {
     if (panel.clientHeight < 200 || panel.scrollHeight <= panel.clientHeight) continue;
     const { top, bottom } = panel.getBoundingClientRect();
     const isOnScreen = top < innerHeight && bottom > 0;
-    if (isOnScreen && /auto|scroll/.test(getComputedStyle(panel).overflowY) && moveDown(panel, panel.clientHeight)) hasMoved = true;
+    if (isOnScreen && /auto|scroll/.test(getComputedStyle(panel).overflowY) && moveDown(panel)) hasMoved = true;
   }
-  return hasMoved || moveDown(document.scrollingElement, innerHeight);
+  return hasMoved || moveDown(document.scrollingElement);
+})()`;
+
+// Clicks the next "Show more" on screen, and answers whether there was one. Only a button that says
+// it shows more of this page counts: a link would leave the page, and a form's button would send it.
+const OPEN_NEXT_SECTION = `(() => {
+  const opensMore = /^(show|read|see|view|load)\\b.*\\b(more|all|full)\\b|^(more|expand)\\b/i;
+  for (const button of document.querySelectorAll("button, [role=button], summary")) {
+    if (button.dataset.scoutOpened || button.closest("a, form")) continue;
+    const { top, bottom, height } = button.getBoundingClientRect();
+    const isOnScreen = height > 0 && top >= 0 && bottom <= innerHeight;
+    const isClosedSection = button.matches("details:not([open]) > summary");
+    if (!isOnScreen || !(isClosedSection || opensMore.test(button.innerText.trim()))) continue;
+    button.dataset.scoutOpened = "true";
+    button.click();
+    return true;
+  }
+  return false;
 })()`;
 
 // Chrome shows a PDF in a viewer with no text to read, so the page downloads its own address again.
@@ -127,9 +148,13 @@ async function scrolledText(evaluate, firstText) {
   let longest = firstText;
   let lastText = firstText;
   let quietScrolls = 0;
+  let sectionsOpened = 0;
   while (quietScrolls < QUIET_SCROLLS && Date.now() < deadline) {
-    const hasMoved = await evaluate(SCROLL_DOWN).catch(() => false);
-    await new Promise((resolve) => setTimeout(resolve, SCROLL_PAUSE_MS));
+    while (sectionsOpened < MAX_SECTIONS_OPENED && (await evaluate(OPEN_NEXT_SECTION).catch(() => false))) {
+      sectionsOpened++;
+      await pause(REACTION_MS);
+    }
+    const hasMoved = await scrollByHand(SCREEN_PX, (pixels) => evaluate(scrollDown(pixels)).catch(() => false));
     const page = await evaluate(READ_PAGE).catch(() => null);
     const text = page?.text ?? lastText;
     quietScrolls = hasMoved || text !== lastText ? 0 : quietScrolls + 1;

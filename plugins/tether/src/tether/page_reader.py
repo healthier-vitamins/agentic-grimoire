@@ -1,6 +1,6 @@
 """`read_page` on nexus: the text of one public page, read by scout through its web gate:
-Crawl4AI first, then a signed-out window in Neko for a page Crawl4AI cannot open. Shops, booking,
-map and review sites go to Neko first.
+a signed-out window in Neko first, scrolled to the end at a person's pace, then Crawl4AI for a page
+Neko cannot open.
 
 Only public addresses are read. The caller may be a Claude that a web page has misled, and nexus
 sits in the owner's home network, beside the router and other private pages. Crawl4AI, scout's

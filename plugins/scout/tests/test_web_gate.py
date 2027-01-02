@@ -123,14 +123,14 @@ def test_same_site_calls_are_spaced(clock):
     assert clock.now - first_started >= web_gate.SITE_GAP_SECONDS[0]
 
 
-def test_third_call_to_busy_site_is_refused_until_one_finishes(clock):
-    for tool_use_id in ("t1", "t2"):
-        assert (
-            web_gate.before_call(
-                md_call(f"https://example.com/{tool_use_id}"), tool_use_id
-            )
-            is None
-        )
+def test_a_site_sees_one_page_at_a_time_while_other_sites_load(clock):
+    assert web_gate.before_call(md_call("https://example.com/t1"), "t1") is None
+    started = clock.now
+    for number in range(web_gate.ALL_READS_IN_FLIGHT - 1):
+        other = md_call(f"https://site{number}.example/")
+        assert web_gate.before_call(other, f"other{number}") is None
+    assert clock.now - started < 10
+    web_gate.after_call(md_call("https://site0.example/"), "other0", "", failed=True)
     refusal = web_gate.before_call(md_call("https://example.com/t3"), "t3")
     assert "pace limit" in refusal
     web_gate.after_call(md_call("https://example.com/t1"), "t1", "", failed=True)
@@ -646,11 +646,15 @@ def test_page_loads_in_a_script_share_the_site_pace_with_browser_navigate(clock)
         web_gate.before_call(neko_visit("https://www.google.com/maps/place/A"), "t1")
         is None
     )
+    web_gate.after_call(
+        neko_visit("https://www.google.com/maps/place/A"), "t1", "", failed=False
+    )
     started = clock.now
     assert (
         web_gate.admit_page_load("https://www.google.com/maps/place/B", "t9#1") is None
     )
-    assert 4 <= clock.now - started <= 8
+    low, high = web_gate.SITE_GAP_SECONDS
+    assert low <= clock.now - started <= high
 
 
 def test_script_page_load_waits_less_than_playwrights_goto_timeout(clock):
