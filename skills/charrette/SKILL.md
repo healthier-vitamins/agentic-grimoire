@@ -87,7 +87,7 @@ Each shortlisted idea gets:
 One message, short enough to read on a phone: aim for 600 words, in plain words the app's users would know.
 
 1. Your recommendation, with the one reason it rests on, and that ranking your own ideas is weak evidence.
-2. Plain bugs you met, in one line, since they need fixing whatever gets picked.
+2. Plain bugs you met, in one line, with an offer to fix them now, whatever gets picked.
 3. The top gaps, at most five, one line each with its evidence.
 4. The shortlist: for each, what it is, its flow, why it beats today, and the time it is worth. Keep the other fields for step 5, and name what an idea rests on only when that could change the pick.
 5. The rest of the ideas, one line each.
