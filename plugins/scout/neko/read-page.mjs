@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // One page read in Neko, for scripts whose plain readers could not open it.
 // Usage: node read-page.mjs URL BLOCK_SIGNAL   (BLOCK_SIGNAL: the web gate's pattern for a block page)
-// Prints {"text", "url"}; or {"pdf": "<base64>", "url"} when the address holds a PDF.
+// Prints {"text", "url"}, the text read after scrolling to the end; or {"pdf": "<base64>", "url"} when the address holds a PDF.
 //
 // The page opens in a private window of its own, with no cookies: Neko's normal window holds the
 // owner's signed-in accounts, and the address may come from a page or a caller that nobody vetted.
@@ -16,6 +16,10 @@ const CDP = process.env.SCOUT_CDP ?? "http://127.0.0.1:9222"; // a test points i
 const WAIT_MS = 25_000; // a "checking your browser" page often lets Chrome through in 5 to 10 s
 const POLL_MS = 750;
 const MIN_TEXT_CHARS = 200; // less is a page still loading, or one with nothing to read
+const LOGIN_WALL = /log ?in required|(log|sign) ?in to (continue|view|see)/i; // tested on a short page only
+const SCROLL_MS = 15_000; // an endless feed never stops growing
+const SCROLL_PAUSE_MS = 500;
+const QUIET_SCROLLS = 3; // a section can take a second or two to arrive after it scrolls into view
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const [url, blockSignal] = process.argv.slice(2);
 const BLOCK_SIGNAL = new RegExp(blockSignal, "i");
@@ -83,6 +87,25 @@ const READ_PAGE = `({
   url: location.href,
 })`;
 
+// Reviews and listings often load only when they scroll into view, and a map's results scroll in
+// a panel of their own. Panels on screen go first: once the page moves on, they are out of view.
+// True when something moved.
+const SCROLL_DOWN = `(() => {
+  const moveDown = (box, screenHeight) => {
+    const before = box.scrollTop;
+    box.scrollBy({ top: screenHeight * 0.9, behavior: "instant" });
+    return box.scrollTop > before;
+  };
+  let hasMoved = false;
+  for (const panel of document.querySelectorAll("body *")) {
+    if (panel.clientHeight < 200 || panel.scrollHeight <= panel.clientHeight) continue;
+    const { top, bottom } = panel.getBoundingClientRect();
+    const isOnScreen = top < innerHeight && bottom > 0;
+    if (isOnScreen && /auto|scroll/.test(getComputedStyle(panel).overflowY) && moveDown(panel, panel.clientHeight)) hasMoved = true;
+  }
+  return hasMoved || moveDown(document.scrollingElement, innerHeight);
+})()`;
+
 // Chrome shows a PDF in a viewer with no text to read, so the page downloads its own address again.
 const READ_PDF = `(async () => {
   const response = await fetch(location.href);
@@ -95,6 +118,29 @@ const READ_PDF = `(async () => {
 
 function isBlockPage(text) {
   return text.length <= BLOCK_PAGE_MAX_CHARS && BLOCK_SIGNAL.test(text);
+}
+
+// The page's text once scrolling brings no more of it. A feed that drops its first rows, or a page
+// that turns into a login form on the way, must not replace what was already read: the longest wins.
+async function scrolledText(evaluate, firstText) {
+  const deadline = Date.now() + SCROLL_MS;
+  let longest = firstText;
+  let lastText = firstText;
+  let quietScrolls = 0;
+  while (quietScrolls < QUIET_SCROLLS && Date.now() < deadline) {
+    const hasMoved = await evaluate(SCROLL_DOWN).catch(() => false);
+    await new Promise((resolve) => setTimeout(resolve, SCROLL_PAUSE_MS));
+    const page = await evaluate(READ_PAGE).catch(() => null);
+    const text = page?.text ?? lastText;
+    quietScrolls = hasMoved || text !== lastText ? 0 : quietScrolls + 1;
+    lastText = text;
+    if (text.length > longest.length) longest = text;
+  }
+  return longest;
+}
+
+function refuseLoginWall(text) {
+  if (text.length <= BLOCK_PAGE_MAX_CHARS && LOGIN_WALL.test(text)) throw new Error("the site asks a visitor to sign in");
 }
 
 async function readPage(browser, browserContextId) {
@@ -117,6 +163,8 @@ async function readPage(browser, browserContextId) {
     if (type === "Document" && response.remoteIPAddress && !isPublicAddress(response.remoteIPAddress))
       refusedHost = new URL(response.url).host;
   });
+  // Chrome holds back what loads on scroll in a window it takes for hidden, and this one is in the background.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
   await send("Network.enable");
   await send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
 
@@ -139,8 +187,14 @@ async function readPage(browser, browserContextId) {
     }
     const hasSettled = page.isLoaded && page.text === lastText;
     lastText = page.text;
-    if (hasSettled && page.text.length >= MIN_TEXT_CHARS && !isBlockPage(page.text)) return { text: page.text, url: page.url };
+    if (hasSettled) refuseLoginWall(page.text);
+    if (hasSettled && page.text.length >= MIN_TEXT_CHARS && !isBlockPage(page.text)) {
+      const text = await scrolledText(evaluate, page.text);
+      if (refusedHost) break; // the page moved to a private address while it scrolled
+      return { text, url: page.url };
+    }
   }
+  if (refusedHost) throw new Error(`${refusedHost} is a private address, or has none`);
   if (lastText && isBlockPage(lastText)) throw new Error("the site showed a challenge or a block page");
   if (lastText && lastText.length >= MIN_TEXT_CHARS) return { text: lastText, url };
   throw new Error("the page showed no text");

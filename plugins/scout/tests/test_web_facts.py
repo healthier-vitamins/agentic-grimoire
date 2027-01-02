@@ -777,6 +777,21 @@ def test_a_page_the_plain_readers_cannot_open_is_read_in_neko(pages, monkeypatch
         assert web_facts.read_page(address) == (f"neko read {address}", None)
 
 
+def test_a_shop_page_is_read_in_neko_and_says_so_when_only_crawl4ai_could(
+    pages, monkeypatch
+):
+    web, _, fetched = pages
+    shop = "https://shopee.com.my/kettle-i.1.2"
+    web[shop] = "kettle " * 50
+    text, reason = web_facts.read_page(shop)
+    assert reason is None
+    assert text == f"{web_facts.READ_WITHOUT_SCROLLING}\n\n{'kettle ' * 50}"
+    fetched.clear()
+    monkeypatch.setattr(web_facts, "_run_page_helper", lambda url: f"neko read {url}")
+    assert web_facts.read_page(shop) == (f"neko read {shop}", None)
+    assert fetched == []
+
+
 def test_a_neko_only_page_that_was_read_is_not_handed_back(run, monkeypatch):
     monkeypatch.setattr(
         web_facts.web_gate, "_neko_sites", lambda: ["luma.example", "local.example"]
@@ -798,6 +813,12 @@ def test_the_neko_reader_refuses_a_private_address_before_it_opens_a_window(url)
 @pytest.mark.skipif(os.environ.get("SCOUT_LIVE") != "1", reason="drives the real Neko")
 def test_neko_reads_a_page():
     assert "documentation examples" in web_facts._run_page_helper("https://example.com")
+
+
+@pytest.mark.skipif(os.environ.get("SCOUT_LIVE") != "1", reason="drives the real Neko")
+def test_neko_reads_what_loads_only_on_scroll():
+    text = web_facts._run_page_helper("https://quotes.toscrape.com/scroll")
+    assert text.count("Tags:") > 10  # the page opens with its first 10 quotes
 
 
 def test_an_arxiv_pdf_is_read_from_its_web_page_then_the_pdf_then_the_abstract(pages):

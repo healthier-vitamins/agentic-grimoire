@@ -1,7 +1,0 @@
-{
-  "name": "scout",
-  "description": "Your own web search stack: Google in a signed-in Neko browser, SearXNG, Crawl4AI, a pacing and caching gate, logs, and side-by-side comparison with Claude's and Codex's native search.",
-  "author": { "name": "healthier-vitamins" },
-  "license": "MIT",
-  "keywords": ["web-search", "searxng", "crawl4ai", "neko", "cache"]
-}

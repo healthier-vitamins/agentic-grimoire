@@ -1,7 +1,7 @@
 ---
 name: crucible
 description: Crucible, one planner chat that runs the work for the user. It loops on a problem nobody knows how to solve (prototype, evaluate, search the web) until it is solved, or plans and coordinates several Claude Code sessions and reports back. Use only when the user names crucible.
-argument-hint: "<problem or goal> [until <ending>] | sessions <work to coordinate> | status | postmortem | resume <run folder>"
+argument-hint: "PROBLEM OR GOAL [until ENDING] | sessions WORK TO COORDINATE | status | postmortem | resume RUN FOLDER"
 ---
 
 Crucible has two uses, and one run can combine them.
@@ -48,11 +48,11 @@ This chat is the **orchestrator** from the first message until the user ends tha
 - **Yardstick**: the test that says how good a version is, with its pass mark.
 - **Baseline**: the best version so far and its score.
 - **Candidate**: one proposed solution. It ends *kept*, *dropped* or on *hold*.
-- **Spread**: how much a score moves when the same version is run again, on another occasion as well as straight after.
+- **Spread**: how much a score moves when the same version is run again, on another occasion as well as straight after. Take the widest gap between three runs, or three comparable groups when people are the test, since two can agree by luck. It is 0 when results are exact.
 - **Part**: the piece of the product a candidate works on, such as `checkout`.
 - **Ceiling**: the score the whole would reach if one part were perfect. Get it from saved results: put the right answer in place of that part's output, or take its time or cost out.
 - **Whole**: the product the user would get now, with everything kept so far, scored as one.
-- **Fresh cases**: test cases no candidate has been tuned on. Once a fix is built against a case, that case is spent, and becomes a **practice** case.
+- **Fresh cases**: test cases that have shaped nothing yet. A set is fresh for one decision. Once a fix is built against it, or its results settle a verdict or aim a round, write in `RUN.md` that it is spent: from then on its cases are **practice** cases.
 - **Codex grading**: Codex judges beside Claude in step 12, `off` until the user asks, in any words: then follow [Codex grading](references/worker-brief.md#codex-grading).
 - **Home search**: the `web_search` tool of the user's **tether** connector, which runs Google, Claude's search and Codex's search on their home computer in one call.
 
@@ -73,7 +73,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
    - the yardstick, its pass mark, how big the real data is, and who has the final say on a disputed result
    - what a worker may change, and what stays read-only
    - which data must never leave this machine, search queries included
-   - a money cap, when the run will call a paid service
+   - a money cap, when the run will call a paid service, and which other runs share it
    - how to reach the user when a question blocks the run
 
    When no yardstick can exist, such as a choice of pure taste, say so and stop: `/charrette` or `/sketchbook` fits better. A design with a goal has one: the tasks a user must finish on the draft.
@@ -108,7 +108,7 @@ This chat is the **orchestrator** from the first message until the user ends tha
    - `reports/round<N>.md`, the progress report as sent
    - `runs/<timestamp>-<name>/`, one new folder per test
 
-   Run `run_link.py start <run folder>`. Then build the yardstick and prove it both ways: it passes known-good cases and fails cases you broke on purpose. Set fresh cases aside. Done when: both proofs are logged, and a new chat could continue from `RUN.md` alone.
+   Run `run_link.py start <run folder>`. Then build the yardstick and prove it both ways: it passes known-good cases and fails cases you broke on purpose. Set fresh cases aside, in several sets, since each settles one decision. Done when: both proofs are logged, and a new chat could continue from `RUN.md` alone.
 7. **Prototype the first version hard**, as round 0. Follow steps 10 to 13, building from what the models already know. Where something exists today, score it as the baseline first; otherwise the best prototype becomes the baseline. Done when: a working first version has a logged score.
 
 ## Phase 3: The loop
@@ -122,7 +122,7 @@ Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`; where it diffe
    - the last pass turned up nothing that changes the choice
 
    Done when: all three hold, `python3 <scripts>/check_sources.py <files>` passes, and you have opened the source behind the leading solution yourself.
-10. **Write the bet**, before the prototype runs. Its `drop if:` lists limits a test can measure, each `<measure> above` or `below` a number or the baseline on the same cases, never the final goal. They stand once logged: a limit that proves wrong needs a new candidate name and a new test. Its `cheap check:` is the cheapest test that could sink it, such as saved data or 20 live cases: run it before the full build. Find its `closest dropped:` candidate by how it works, whatever its name; one that works the same way needs new evidence.
+10. **Write the bet**, before the prototype runs. Its `drop if:` lists limits a test can measure, each `<measure> above` or `below` a number or the baseline on the same cases, never the final goal. They stand once logged: a limit that proves wrong needs a new candidate name and a new test. Its `closest dropped:` then names the old candidate, the limit that changed and why, and its verdict row also gives the old limit's measure, so a reader sees what the change let through. Its `cheap check:` is the cheapest test that could sink it, such as saved data or 20 live cases: run it before the full build. Find its `closest dropped:` candidate by how it works, whatever its name; one that works the same way needs new evidence.
 11. **Prototype several.** Build a working version of two or more competing candidates, in separate folders or worktrees. While three or more wait for a score, score them before building another. Run the full checks once, on the merged version, not once per builder. Done when: each one runs on real input.
 12. **Evaluate.** Run the yardstick on each candidate and the baseline, on the same cases, a small set first.
     - **Judge one candidate by its average paired difference** from the baseline, case by case. A noisy headline such as p95 is for the whole. When timing, run the versions in turns in one run, log the machine's load at the start and end, and keep other heavy work off the machine, other chats' included.
@@ -132,7 +132,7 @@ Follow pstack's `skills/poteto-mode/playbooks/autonomous-run.md`; where it diffe
 
     Recompute the headline number from the raw output before you believe it. Done when: every candidate has a score beside the baseline's, and every disagreement between graders is settled or asked as a [question](#questions).
 13. **Keep, hold or drop, then score the whole.**
-    - **Hold every limit against its result.** Give each `drop if:` measure its value in the kept row, in the limit's own unit. A crossed limit means hold or drop, however good the rest is. `tested at size` is the size the cited test really ran at; short of the real size means hold.
+    - **Hold every limit against its result.** Give each `drop if:` measure its value in the kept row, in the limit's own unit. A crossed limit means hold or drop, however good the rest is. `tested at size` is the size the cited test really ran at; short of the real size means hold. When another score in the row comes from a smaller test, say so in the why cell, with that size.
     - **Keep every real improvement**, however small and however far the pass mark is: its average paired difference beats the baseline by more than the spread, and nothing else gets worse than the baseline. Leave out any case that appears in its own code or data. It becomes the baseline at once.
     - **Hold** one whose gain is within the spread, or that broke a drop rule the baseline breaks too.
     - **Drop** the rest, with the reason.
@@ -153,7 +153,7 @@ The loop ends when the pass mark is met on fresh cases, when the user stops it, 
 - **A deadline, a usage target, or both**: follow [`references/deadline.md`](references/deadline.md).
 - **A pause the user asks for**: write `PAUSED` in the Ending line, stop the workers, and start nothing until they say resume.
 - **A usage limit hit with no ending set**: note where you are in `RUN.md`, schedule a wake for the reset, and carry on from there.
-- **A money cap**: stop paid calls when it is reached and ask the user.
+- **A money cap**: stop paid calls when it is reached and ask the user. Trust the spending record only after comparing it with every paid call one test really made, from the app's own traces or the service's bill. Compare again whenever a candidate adds a call, and add up the records of all runs that share the cap.
 
 ## Skills the user adds
 
@@ -161,12 +161,12 @@ A skill the user names with Crucible **does the step it was made for, in every r
 
 ## Search check
 
-Find the tool by searching for `tether`, then run one short query on a common topic and read the text that comes back. Home search is **down** when the tool is missing (tether needs reconnecting in their claude.ai connector settings) or the reply holds no links, such as `<machine> is offline.` (their home computer needs to be on). Then stop after that one query, since failed calls can hang for minutes, and tell the user, by push notification if they are away. In Phase 1, wait for their answer. In the loop, use the built-in search, plus Codex's own when it is installed, and try home search again next round.
+Find the tool by searching for `tether`, then run one short query on a common topic and read the text that comes back. Home search is **down** when the tool is missing (tether needs reconnecting in their claude.ai connector settings) or the reply holds no links, such as `<machine> is offline.` (their home computer needs to be on). Then stop after that one query, since failed calls can hang for minutes, and tell the user, by push notification if they are away. In Phase 1, wait for their answer. In the loop, use the built-in search, plus Codex's own when it is installed, and try home search again next round. When only some of its engines fail, tell the user which one in chat, once per outage, go on with the others, and name it in the progress report.
 
 ## Progress report
 
 Sent in full after every round, with its links, and whenever asked. Build it from `decisions.tsv` and `research/`, in plain words, two minutes to read:
-- **Where it stands**: the round number, how many cases, and every pass mark by its name in the Marks line, with the whole's score now, on fresh or practice cases, and the score of what exists today, failed or worse ones first
+- **Where it stands**: the round number, how many cases, and every pass mark by its name in the Marks line, with the whole's score now, on fresh or practice cases, the size of the data it ran on, and the score of what exists today, failed or worse ones first
 - **What the web gave us**: the main sites found, as links, with what was accepted, what was rejected and why
 - **What we tried**: each candidate kept, held or dropped, with its score and the reason
 - **What went wrong**, your own mistakes included
@@ -203,4 +203,4 @@ An **architecture change** adds, removes or replaces a component, a data store, 
 
 ## Finish
 
-Once the user agrees the run is over, or their end has come, run `python3 <scripts>/run_link.py end`. For a small problem, the last progress report closes the run. Otherwise follow dry-run's debrief step and [`references/postmortem.md`](references/postmortem.md). Done when: both are delivered, and every tally row is Done or Dropped, or has a next step.
+Once the user agrees the run is over, or their end has come, take any `PAUSED` out of the Ending line and run `check_round.py` once more. Log and report the finished work it says is missing, start no new work for it, and name the rest in the last progress report, under **What went wrong**. Then run `python3 <scripts>/run_link.py end`. For a small problem, the last progress report closes the run. Otherwise follow dry-run's debrief step and [`references/postmortem.md`](references/postmortem.md). Done when: both are delivered, and every tally row is Done or Dropped, or has a next step.

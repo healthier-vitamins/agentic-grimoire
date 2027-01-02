@@ -4,8 +4,13 @@ A plugin's own CLAUDE.md is never loaded, so the text has to live in the user's 
 writes it between two marker lines, the same ones the README's install prompts use, and leaves the
 rest of the file alone. Claude Code runs this for Codex too: Codex skips a plugin's hooks until the
 user trusts them. Set GRIMOIRE_GUIDELINES=off to keep the files as they are.
+
+A cloud session starts from an empty home folder, so it would never reach the "next session" that
+loads the file. After writing, the hook therefore tells Claude to read it now. It names the file
+because Claude Code cuts hook text over 10,000 characters to a preview.
 """
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -13,30 +18,47 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 START = "<!-- AGENTIC-GRIMOIRE: MANAGED FILE -->"
 END = "<!-- END AGENTIC-GRIMOIRE: MANAGED FILE -->"
+READ_THE_GUIDELINES = (
+    "The user's own guidelines in {file} changed as this session started, so the copy in your "
+    "context is missing or old. Read the whole file before your first reply, and follow it for "
+    "the rest of the session."
+)
 
 
 def main():
     if os.environ.get("GRIMOIRE_GUIDELINES") == "off":
         return
+    # A chat begun on a since-retired version reruns that copy on resume and would undo an update.
+    if (PLUGIN_ROOT / ".orphaned_at").exists():
+        return
     home = Path.home()
-    sync_guidelines(PLUGIN_ROOT / "guidelines/claude.md", home / ".claude/CLAUDE.md")
+    claude_file = home / ".claude/CLAUDE.md"
+    if sync_guidelines(PLUGIN_ROOT / "guidelines/claude.md", claude_file):
+        tell_claude(READ_THE_GUIDELINES.format(file=claude_file))
     codex_home = Path(os.environ.get("CODEX_HOME", home / ".codex"))
     if codex_home.is_dir():
         sync_guidelines(PLUGIN_ROOT / "guidelines/codex.md", codex_home / "AGENTS.md")
         copy_codex_agents(codex_home / "agents")
 
 
+def tell_claude(context):
+    output = {"hookEventName": "SessionStart", "additionalContext": context}
+    print(json.dumps({"hookSpecificOutput": output}))
+
+
 def sync_guidelines(source, target):
+    """Bring the target file up to date. Return whether it changed."""
     target = target.resolve()  # a dotfiles symlink stays a symlink
     current = target.read_text(encoding="utf-8") if target.exists() else ""
     updated = with_guidelines(current, source.read_text(encoding="utf-8"))
     if updated == current:
-        return
+        return False
     target.parent.mkdir(parents=True, exist_ok=True)
     # Replaced in one step, so a session starting at the same moment never reads half a file.
     temporary = target.with_name(f"{target.name}.{os.getpid()}.new")
     temporary.write_text(updated, encoding="utf-8")
     os.replace(temporary, target)
+    return True
 
 
 def with_guidelines(current, guidelines):

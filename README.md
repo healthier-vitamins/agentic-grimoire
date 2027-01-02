@@ -55,9 +55,15 @@ _To pick skills one by one, drop the `-s` list. The picker groups them under Gri
 
 ### Guidelines
 
-The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from the next session.
+The Claude Code plugin installs my guidelines by itself. When a session starts, it writes them between two marker lines in `~/.claude/CLAUDE.md`, and in `~/.codex/AGENTS.md` if you also use Codex, and leaves the rest of each file alone. They apply from that session on.
 
 Updates arrive with the plugin. In Claude Code, run `/plugin`, open **Marketplaces**, select `agentic-grimoire` and turn on auto-update. Do this once per computer.
+
+**Cloud sessions and Claude projects** do not see what is on your computer. Add the plugin to your claude.ai account once, and new cloud sessions and the threads of every project load it:
+
+1. Open [claude.ai/customize/plugins](https://claude.ai/customize/plugins), choose **Add > Add marketplace** and enter `healthier-vitamins/agentic-grimoire`.
+2. Select **grimoire** (and **personal** if you want those skills), then **Add**.
+3. Turn on **Sync automatically** for the marketplace.
 
 To go without them, set `GRIMOIRE_GUIDELINES` to `off` under `env` in `~/.claude/settings.json`, then run the matching Remove prompt below.
 
@@ -177,7 +183,7 @@ Optional; not installed by the default command.
 
 | Skill | What it does |
 |---|---|
-| familiar | Answers everyday questions (trips, bookings, purchases) like a personal assistant: reads your mail, calendar, drive and signed-in sites first, then the web, and ends with up to two offers built from what it read. Fills in forms and payments in the shared browser but leaves the final click to you. Stays on until "stop familiar". **Use for questions about your own life, not code.** |
+| familiar | Answers everyday questions (trips, bookings, purchases) like a personal assistant: reads your mail, calendar, drive and signed-in sites first, then the web through your own browser when you have one set up, checks each plan for what is missing or about to go wrong, and ends with up to two offers. Fills in forms and payments in the shared browser but leaves the final click to you. Stays on until "stop familiar". **Use for questions about your own life, not code.** |
 | travel-field-guide | Builds a sourced, offline field guide for a trip: places near the stay ranked by walking and driving time, category filters, day-by-day plans and credited photos, as a private zip and a shareable one that drops booking links. **Use when planning a trip or an itinerary.** |
 | workbook | Turns maths questions into one printable revision sheet: the questions first, then worked solutions with every step written out and a graph under each. Answers are checked and graphs drawn by code, so they are exact. **Use when revising for a test.** Can also choose the questions from the course materials, and add an explanation to a step you ask about. |
 

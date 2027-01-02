@@ -1,6 +1,6 @@
 ---
 name: Explore
-description: Fast, read-only agent for searching and analyzing codebases — file discovery, code search, codebase exploration. Specify thoroughness: quick, medium, or very thorough.
+description: "Fast, read-only agent for searching and analyzing codebases — file discovery, code search, codebase exploration. Specify thoroughness: quick, medium, or very thorough."
 model: haiku
 disallowedTools: Write, Edit, NotebookEdit
 ---
