@@ -39,18 +39,21 @@ many pages it found, then one row per page naming the searches that listed it an
 --codex-read opens each URL with Codex and prints what it says about the question. Use it for
 links only Codex found. Each page costs about 40k Codex tokens and 10 s.
 
-ITEMS mode then reads the top N URLs of the merged list (N=2 by default): first the pages that
-more than one search found, then each rank across queries and searches in turn. The N pages are
-read at once, each in Neko (scout's neko/read-page.mjs): a private window with none of the owner's
-accounts, scrolled to the end at a person's pace, up to about 90 s a page. The gate still gives
-each site one page at a time. A page Neko cannot open goes to Crawl4AI, then, when only Codex or
-Claude found it, to Codex or to Claude's WebFetch (through the gate). Then the answer
+ITEMS mode then reads from the merged list (N=2 by default): first the pages that
+more than one search found, then each rank across queries and searches in turn. Three pipelines
+read at once, so each search brings what the others missed:
+- your own search's top N pages, in Neko (scout's neko/read-page.mjs): a private window with none
+  of the owner's accounts, scrolled to the end at a person's pace, up to about 90 s a page. The
+  gate still gives each site one page at a time. A page Neko cannot open goes to Crawl4AI.
+- the top page that Codex found and yours did not, read by Codex.
+- the top page that only Claude found, read by Claude's WebFetch (through the gate).
+A page that Codex or Claude cannot open goes to Neko. Then the answer
 model (the local one in Ollama, or Claude Haiku; see answer_model.py) answers `ask` from those
 pages only. Haiku never gets an item with "native": false, one with an email address or a
 phone-like number, or any item under --no-native: without a local model those come back unanswered. It writes OUT_DIR/<id>.json (discovery, pages
 read and skipped, answer) and OUT_DIR/<id>.md (the chart), and prints one JSON line per item:
     {"id": "luma", "answer": "...", "against": "...", "facts": [{"fact": "...", "url": "..."}],
-     "neko_only": ["https://www.tripadvisor.com/..."],
+     "found_by": {"https://...": ["yours", "codex"]}, "neko_only": ["https://www.tripadvisor.com/..."],
      "discovery": {"providers": {"yours": "ok", "claude": "ok", "codex": "failed"},
                    "coverage": {"yours": {"pages": 5, "only_here": 3, "missed": 4}, ...},
                    "chart": "OUT_DIR/luma.md"}}
@@ -174,6 +177,10 @@ NATIVE_TIMEOUT_SECONDS = (
     120  # measured 9 s (Claude) and 11 s (Codex) per search on 2026-12-21
 )
 NATIVE_IN_FLIGHT = 4
+NATIVE_PAGES_PER_ITEM = 1  # Codex spends about 40k tokens on each page it reads
+NATIVE_NOTES_CHARS = (
+    3_000  # keeps both notes and two full pages inside the model's context
+)
 USAGE_LIMIT = re.compile(r"usage limit", re.IGNORECASE)
 # shortcut: a fixed pause, so a limit that lasts days costs one failed call an hour; read the
 # reset time from the message if those calls matter.
@@ -249,6 +256,7 @@ def main():
             "id": item["id"],
             "pages": len(report["pages_read"]),
             **report["extract"],
+            "found_by": report["read_found_by"],
             "neko_only": report["neko_only"],
             "discovery": {
                 "providers": {
@@ -390,7 +398,7 @@ def research_item(item, pages_per_item, native_off=None, live=False):
     discovery = discover(item, native_off, live)
     results = discovery["results"]
     neko_sites = set(web_gate._neko_sites())
-    pages, skipped = read_first_pages(results, item["ask"], pages_per_item)
+    pages, skipped = read_in_pipelines(results, item["ask"], pages_per_item)
     neko_only = []
     for result in results:
         if result["url"] in pages:
@@ -1033,6 +1041,42 @@ def search(query):
     return hits, None
 
 
+def read_in_pipelines(results, ask, wanted):
+    """Each search reads its own finds, all three at once: yours the first `wanted` pages, Codex and
+    Claude one page each that yours did not find. Returns what read_first_pages does, yours first."""
+    finds = {name: [] for name in PROVIDERS}
+    for result in results:
+        finds[_pipeline_of(result)].append(result)
+    with ThreadPoolExecutor(len(PROVIDERS)) as pool:
+        jobs = [
+            pool.submit(
+                read_first_pages,
+                finds[name],
+                ask,
+                wanted if name == LOCAL else NATIVE_PAGES_PER_ITEM,
+            )
+            for name in PROVIDERS
+        ]
+    pages, skipped = {}, []
+    for job in jobs:
+        pipeline_pages, pipeline_skipped = job.result()
+        pages |= pipeline_pages
+        skipped += pipeline_skipped
+    return pages, skipped
+
+
+def _pipeline_of(result):
+    """The search that reads this page: yours whenever it found it, then Codex, then Claude.
+
+    >>> [_pipeline_of({"found_by": names}) for names in (["claude", "yours"], ["claude", "codex"], ["claude"])]
+    ['yours', 'codex', 'claude']
+    """
+    for name in (LOCAL, "codex"):
+        if name in result["found_by"]:
+            return name
+    return "claude"
+
+
 def read_first_pages(results, ask, wanted):
     """The first `wanted` results that can be read, as ({url: text}, [{"url", "reason"} skipped]).
     They are read at once, like tabs opened together; a later result stands in for each one that fails.
@@ -1053,14 +1097,16 @@ def read_first_pages(results, ask, wanted):
 
 
 def read_result(result, ask):
-    """(page text or notes, None), or (None, why it was skipped). A page that read_page cannot open,
-    and that only Codex or Claude found, goes to the one that found it."""
-    text, reason = read_page(result["url"])
-    if text is not None or reason == NOT_PUBLIC or LOCAL in result["found_by"]:
-        return text, reason
-    finder = "codex" if "codex" in result["found_by"] else "claude"
+    """(page text or notes, None), or (None, why it was skipped). Neko reads what your own search
+    found, and what Codex or Claude found but could not open."""
+    finder = _pipeline_of(result)
+    if finder == LOCAL:
+        return read_page(result["url"])
     notes, native_reason = read_natively(finder, result["url"], ask)
-    return notes, native_reason and f"{reason}; {native_reason}"
+    if notes is not None:
+        return notes[:NATIVE_NOTES_CHARS], None
+    text, reason = read_page(result["url"])
+    return text, reason and f"{native_reason}; {reason}"
 
 
 def read_natively(name, url, ask):
