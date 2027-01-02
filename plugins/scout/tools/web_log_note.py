@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Append an agent's note to the web log (the part hooks can't see: why, and how it went).
 
-Usage: web-log-note --step "searching the register first, because it would hold the licence date"
+Usage: web-log-note --step "searching the register first, because it would hold the licence date" \\
+                    --from memory
        web-log-note --task "..." --answered-by neko --fallbacks "crawl4ai empty -> neko" \
                     --why "..." --stopped-because "..." --login-needed no --result answered
 """
@@ -23,6 +24,12 @@ parser = argparse.ArgumentParser(
 )
 parser.add_argument(
     "--step", help="a note during the work: the next search or change of plan, and why"
+)
+parser.add_argument(
+    "--from",
+    dest="terms_from",
+    choices=["question", "memory", "page"],
+    help="with --step: where the next search's terms came from",
 )
 parser.add_argument("--task", help="what the user asked, in one line")
 parser.add_argument(
@@ -48,7 +55,11 @@ record = {
     or os.environ.get("CODEX_THREAD_ID"),
 }
 if args.step:
-    record |= {"event": "StepNote", "note": args.step[:500]}
+    record |= {
+        "event": "StepNote",
+        "note": args.step[:500],
+        "terms_from": args.terms_from,
+    }
 else:
     record |= {
         "event": "TaskNote",

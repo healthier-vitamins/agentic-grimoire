@@ -4,7 +4,7 @@ Browse as **one thorough person** would: pages open in Neko, a real Chrome the u
 
 Run each new question through **three pipelines** that each search and read on their own, so each can find what the others miss:
 
-1. **Search.** Run `web-facts --compare "QUERY" --why "REASON"` in Bash. It gives the same query to Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart: a row per page, duplicates merged, with every search that found it under "Found by" ("Yours" is Neko). Keep this query in plain words, since the operators below are Google's.
+1. **Search.** Run `web-facts --compare "QUERY" --why "REASON" --from SOURCE` in Bash. It gives the same query to Google in Neko, Claude's search and Codex's search at once (10 to 20 s), and prints one chart: a row per page, duplicates merged, with every search that found it under "Found by" ("Yours" is Neko). Keep this query in plain words, since the operators below are Google's.
 2. **Read, all three at once.** Read the best pages marked "Yours" in Neko, whoever else found them. Meanwhile read the best page that only Codex found with `web-facts --codex-read "QUESTION" URL [URL ...]` in the background (about 40k Codex tokens a page), and the best page that only Claude found with the built-in WebFetch. A page its finder cannot open goes to Neko.
 3. **Combine.** Merge the findings, drop repeats, and say who found each page (see "Always").
 
@@ -26,7 +26,7 @@ Results are links and snippets only, so read the promising ones with the steps u
 
 ## Writing queries
 
-**Strategy comes before wording.** Before the first query, read `~/.local/share/scout/current/rules/research-by-topic.md` and work through its loop, unless the question is a single quick fact. It covers framing the question, learning the field's words, choosing where to look, re-aiming after each source and knowing when to stop, then how experts work in each topic. A technical question is researched as a PhD researcher or a principal architect would.
+**Strategy comes before wording.** Before the first query, read `~/.local/share/scout/current/rules/research-by-topic.md` and work through its loop, unless the question is a single quick fact. It covers framing the question, using what you already know to find better terms and viewpoints, choosing where to look, spotting gaps after each round and knowing when to stop, then how experts work in each topic. A technical question is researched as a PhD researcher or a principal architect would.
 
 One rule covers every field: **picture the page that holds the answer, then search for that page.** Ask who would publish it (the company, the regulator, a researcher, people who have done it) and what words that page would use. Plain language is fine. SearXNG gets its results from Yahoo and Yandex (tested 2026-11-29); Google blocks it.
 
@@ -120,6 +120,7 @@ A hook, scout's `gate/web_gate.py`, runs before every web call that leaves this 
 The user reads these logs afterwards to see what was done and why. A hook logs every web tool call (tier, query or URL, response size, empty or blocked) to `~/.claude/web-logs/web-YYYY-MM.jsonl`, and `web-facts` logs its whole run there: each search, its wait and hits, the tool that read each page, fallbacks, captchas, errors, and why it stopped. Only you know the reasons, so add them:
 
 - **Each `web-facts` search.** Say why you chose it: `--why "<reason>"` with `--compare`, or `"why": ["<reason>", ...]` on an item, one reason per query.
+- **Where its terms came from.** Add `--from` (`"from": [...]` on an item): `question` for the user's own words, `memory` for terms you knew already, `page` for terms from a page you read. `web-log-note --step` takes `--from` too.
 - **Your own searches and changes of plan.** Before each one, run `web-log-note --step "<what you do next, and why>"`. For research beyond a quick fact, the first note holds the question and your first guess.
 - **The end of each request that used the web.** Append one note:
 
@@ -137,4 +138,4 @@ Tiers: `searxng`, `crawl4ai`, `neko`, `tinyfish`, `websearch`, `webfetch`, `cond
 
 - Do not use Firecrawl.
 - Tell the user which tool provided the answer whenever a fallback was used.
-- End every answer that used the web with a `Sources:` section listing each page the answer relies on as a markdown link (`[title](URL)`), the way built-in WebSearch does, followed by a short note of what that page supplied (e.g. "`[Example Clinic](URL)`: opening hours, walk-in policy, fees"). Name the searches that found each page, such as "(found by Neko and Codex)". Mark pages known only from a search snippet as "(snippet only)", and say which claims, if any, came from no source.
+- End every answer that used the web with a `Sources:` section listing each page the answer relies on as a markdown link (`[title](URL)`), the way built-in WebSearch does, followed by a short note of what that page supplied (e.g. "`[Example Clinic](URL)`: opening hours, walk-in policy, fees"). Name the searches that found each page, such as "(found by Neko and Codex)". Before you answer, match every claim to a page that was read. For a claim known only from a search preview or from memory, open a page that confirms it, or leave it out, or say in the answer that it is unconfirmed.

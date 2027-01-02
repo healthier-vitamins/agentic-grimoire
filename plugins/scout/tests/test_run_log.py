@@ -65,6 +65,8 @@ def fake_web(monkeypatch):
             "answer": "ok",
             "found": True,
             "answered_by": "m",
+            "gaps": ["secret gap"],
+            "unsupported": ["x"],
         },
     }
     for name, fake in fakes.items():
@@ -86,6 +88,7 @@ def test_a_run_can_be_followed_from_its_log(
         "id": "luma",
         "queries": ["luma price"],
         "why": ["its own page would list prices"],
+        "from": "memory",
         "ask": "What does it cost?",
     }
     run_items(monkeypatch, tmp_path, item)
@@ -99,7 +102,9 @@ def test_a_run_can_be_followed_from_its_log(
         f"run {summary['run']}, chat chat-1",
         "ITEM     luma: What does it cost?",
         "SEARCH   yours: luma price  [ok, by searxng",
-        "chosen because: its own page would list prices",
+        "chosen because: its own page would list prices (terms from: memory)",
+        "gap: secret gap",
+        "1 facts set aside",
         "showed a challenge",
         '"stage": "handed_over"',
         "SEARCH   claude: luma price  [unavailable",
@@ -174,11 +179,13 @@ def test_an_agents_notes_show_in_its_chat(logs, tmp_path):
             check=False,
         ).returncode
 
-    assert note("--step", "trying the register, which would hold the date") == 0
+    step = ("--step", "trying the register, which would hold the date")
+    assert note(*step, "--from", "memory") == 0
     done = ("--task", "find the date", "--answered-by", "neko", "--result", "answered")
     assert note(*done, "--stopped-because", "two sources agree") == 0
     assert note("--task", "no result given") == 2
     analyze_web_logs.LOG_DIRS[:] = [tmp_path / ".claude" / "web-logs"]
     lines = analyze_web_logs.session_timeline(logs(), "chat-1")
     assert "NOTE     trying the register" in lines[0]
+    assert lines[0].endswith("(terms from: memory)")
     assert "two sources agree" in lines[1]
