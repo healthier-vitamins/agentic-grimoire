@@ -84,7 +84,14 @@ Each shortlisted idea gets:
 
 ## 4. Show, and stop for the pick
 
-One message, in this order: the top gaps with their evidence, at most five; the full idea list, one line each; the shortlist as one table; and your recommendation with the one reason it rests on. Say that ranking your own ideas is weak evidence. Count what was *assumed* in one line. Plain bugs you met go in one line of their own, since they need fixing whatever gets picked.
+One message, short enough to read on a phone: aim for 600 words, in plain words the app's users would know.
+
+1. Your recommendation, with the one reason it rests on, and that ranking your own ideas is weak evidence.
+2. Plain bugs you met, in one line, since they need fixing whatever gets picked.
+3. The top gaps, at most five, one line each with its evidence.
+4. The shortlist: for each, what it is, its flow, why it beats today, and the time it is worth. Keep the other fields for step 5, and name what an idea rests on only when that could change the pick.
+5. The rest of the ideas, one line each.
+6. What was *assumed*, in one line, and the question: which one?
 
 Then stop. The user may pick one, join parts of several, or pick from the long list. What gets built into the app is always their pick.
 
@@ -97,7 +104,9 @@ Then stop. The user may pick one, join parts of several, or pick from the long l
 
 An appetite of hours needs no brief: its shortlist entry is enough. Go to step 6.
 
-For anything larger, ask one round of at most 4 numbered questions, each with your recommended answer, worded so "yes" accepts them all. Ask only what changes what gets built. Two are usually worth it: the **success signal**, one thing they could observe later that shows it worked, and whether the appetite is right. When someone else pays or must approve, take the rest from [`references/business.md`](references/business.md).
+**A build is already asked for**, by naming `ensure-poteto` or in words such as "code it": the pick was the last stop. Answer the questions below with your own recommendations, mark them *assumed* in the brief, build, and list them in the report so the user can change one.
+
+Otherwise, for anything larger, ask one round of at most 4 numbered questions, each with your recommended answer, worded so "yes" accepts them all. Ask only what changes what gets built. Two are usually worth it: the **success signal**, one thing they could observe later that shows it worked, and whether the appetite is right. When someone else pays or must approve, take the rest from [`references/business.md`](references/business.md).
 
 Then decide the rest yourself and write it down:
 
