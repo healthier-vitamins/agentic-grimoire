@@ -543,7 +543,11 @@ def test_only_pages_that_were_read_count_as_evidence(run, monkeypatch):
     """A search preview is a lead: the model never sees it, and cannot cite its page."""
     asked = []
     facts = [
-        {"fact": "opens at 8", "url": "https://luma.example/guide"},
+        {
+            "fact": "opens at 8",
+            "url": "https://luma.example/guide",
+            "basis": "claimed",
+        },
         {"fact": "opens at 9", "url": "https://local.example/a"},
     ]
 
@@ -562,7 +566,10 @@ def test_only_pages_that_were_read_count_as_evidence(run, monkeypatch):
     assert "local snippet" not in asked[0] and "bad" not in asked[0]
     assert report["extract"]["facts"] == facts[:1]
     assert report["extract"]["unsupported"] == facts[1:]
-    assert report["extract"]["gaps"] == ["closing time"]
+    assert report["extract"]["gaps"] == [
+        "closing time",
+        "only claimed, with no data, official source or first-hand account shown: opens at 8",
+    ]
     assert {"url": "https://gripes.example/k", "preview": "bad"} in report["leads"]
 
 

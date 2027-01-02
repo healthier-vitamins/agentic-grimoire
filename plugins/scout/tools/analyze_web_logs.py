@@ -13,6 +13,7 @@ import statistics
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 # Claude and Codex sessions log apart (the gate picks the folder); the review reads both.
 LOG_DIRS = [Path.home() / ".claude" / "web-logs", Path.home() / ".codex" / "web-logs"]
@@ -230,10 +231,12 @@ def list_runs(records):
     lines = []
     for run_id, steps in list(runs.items())[-RUNS_LISTED:]:
         ended = next((r for r in steps if r["event"] == "RunEnded"), None)
-        first_search = next((r for r in steps if r["event"] == "Search"), {})
+        about = ""
+        for step in steps:
+            about = about or step.get("query") or step.get("ask") or ""
         lines.append(
             f"{steps[0]['ts'][:16].replace('T', ' ')}  {run_id}  {ended['status'] if ended else 'no end logged'}"
-            f"  {first_search.get('query', '')}"
+            f"  {about}"
         )
     return lines
 
@@ -255,7 +258,7 @@ def run_timeline(records, run_id):
                 continue
             described = (
                 f"GATE     {record['decision']} after {record['waited_s']}s"
-                f"  {record['kind']} {', '.join(record['sites'])}"
+                f"  {record['kind']} {_gate_target(record)}"
             )
         if not described:
             hidden = ("ts", "event", "session_id", "run_id", "tool_use_id")
@@ -325,12 +328,23 @@ def describe_run_line(record):
     if event == "SearchUnion":
         merged = len(record["dedup"])
         pages = [
-            f"{'read    ' if page['read'] else 'not read'} {page['url']}  found by {', '.join(page['found_by'])}"
+            f"{'read               ' if page['read'] else 'not read in this run'} {page['url']}  found by {', '.join(page['found_by'])}"
             for page in record["results"]
         ]
         head = f"COMBINED {len(pages)} different pages, {merged} duplicates merged"
         return _with_details(head, pages)
     return None
+
+
+def _gate_target(record):
+    """What a gated call was for: the text of a Google search, else the site.
+
+    >>> _gate_target({"kind": "search", "sites": [], "url": "https://www.google.com/search?q=luma+price"})
+    'luma price'
+    """
+    if record["kind"] == "search" and record.get("url"):
+        return " ".join(parse_qs(urlsplit(record["url"]).query).get("q", []))
+    return ", ".join(record["sites"])
 
 
 def _because(reason):
@@ -419,8 +433,11 @@ def session_timeline(records, session_id):
         elif event == "Gate":
             if r["decision"] != "passed" or r["waited_s"] >= 1:
                 lines.append(
-                    f"{when} gate      {r['decision']} after {r['waited_s']}s  {r['sites']}"
+                    f"{when} gate      {r['decision']} after {r['waited_s']}s  {_gate_target(r)}"
                 )
+            # The warden asks about each page a Neko script opens under "<script's id>#<n>".
+            if r["decision"] == "passed" and "#" in (r["tool_use_id"] or ""):
+                lines.append(f"{when} neko      script opens {r.get('url')}")
         elif event == "Captcha":
             extra = {
                 k: v

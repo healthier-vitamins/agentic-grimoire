@@ -121,7 +121,7 @@ The user reads these logs afterwards to see what was done and why. A hook logs e
 
 - **Each `web-facts` search.** Say why you chose it: `--why "<reason>"` with `--compare`, or `"why": ["<reason>", ...]` on an item, one reason per query.
 - **Where its terms came from.** Add `--from` (`"from": [...]` on an item): `question` for the user's own words, `memory` for terms you knew already, `page` for terms from a page you read. `web-log-note --step` takes `--from` too.
-- **Your own searches and changes of plan.** Before each one, run `web-log-note --step "<what you do next, and why>"`. For research beyond a quick fact, the first note holds the question and your first guess.
+- **Your own searches and changes of plan.** Before each one, run `web-log-note --step "<what you do next, and why>"`. For research beyond a quick fact, the first note holds the question, your first guess, the terms you already know, and the searches you drafted as a researcher, a practitioner and a sceptic, with the ones you picked. After each round, note the gaps that are left.
 - **The end of each request that used the web.** Append one note:
 
 ```bash

@@ -68,7 +68,8 @@ are the `SEARCH_` lines in `gate/web_gate.py`.
   search text and the addresses opened. `web-weekly-review` has Claude read them; nothing else
   sends them anywhere.
 - A `web-facts` run also logs its steps with the questions and queries in plain text, and each
-  address cut to scheme, host and path. It leaves out the text of an item with `"native": false`, or
+  address cut to what names the page: scheme, host, path and a short page id such as `?id=42`. Any
+  other parameter shows only as a fingerprint (`~9f3c`), since it may hold a token. It leaves out the text of an item with `"native": false`, or
   one that looks like it holds an email address or a phone number. The gate's own lines still keep
   the full address of each call, so a Google search's text is in them.
 
