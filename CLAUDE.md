@@ -34,6 +34,10 @@ If a source cannot be reached, use the installed copy and say so in your reply.
 Keep every line **generic**: it must pass skillsmith's held-out test, whatever project prompted
 the change. Take examples from everyday domains, such as orders or a checkout page.
 
+Describe each plugin only in `.claude-plugin/marketplace.json`, with `"strict": false`. The grimoire
+plugin is this whole folder, and claude.ai rejects it when it finds a `.claude-plugin/plugin.json`
+further down, such as in `plugins/scout/`.
+
 ## Model Selection
 
 Run the main session on Opus (`/model opus`) and keep it there: it orchestrates, plans and
